@@ -23,6 +23,7 @@ import { getSubjectsWithOverview, getSubjectDetail } from '../lib/services/subje
 import { prefetchAllSubjectProgressPlans, prefetchSubjectProgressPlanEntry } from '../lib/prefetchSubjectProgressPlan'
 import { getHolidaysForRange, getEventForPlanSlot, invalidateHolidaysForRangeCache } from '../lib/services/academicYearClient'
 import { completeEvent, updateEventStatus } from '../lib/services/attendanceClient'
+import { warnIfAttendanceDateTooFarAhead } from '../lib/attendanceFutureWarning'
 import {
   isSharedMultiChildEvent,
   resolveEventDoneStatusForPlanner,
@@ -5238,32 +5239,26 @@ export default function WebContent({ activeTab, activeSubtab, activeChildId: pro
     const prevMonth = new Date(preloadAnchorDate.getFullYear(), preloadAnchorDate.getMonth() - 1, 1);
     const nextMonth = new Date(preloadAnchorDate.getFullYear(), preloadAnchorDate.getMonth() + 1, 1);
     prefetchPlanEditListForFamily(familyId).catch(() => {});
+    // Warm grid months and List view in parallel so opening List isn't blocked on month neighbors.
     Promise.allSettled([
-      // Warm current month + neighbors first so spillover cells populate quickly.
       fetchPlannerExclusions(),
       refreshCalendarData(preloadAnchorDate, { background: true }),
       refreshCalendarData(prevMonth, { background: true }),
       refreshCalendarData(nextMonth, { background: true }),
-    ])
-      .then((results) => {
-        const monthWarmFailed = results.every((result) => result.status === 'rejected');
-        if (monthWarmFailed) {
-          console.warn('[WebContent] Planner preload month warm failed for key:', preloadKey);
-        }
-      })
-      .finally(() => {
-        // Non-grid prefetches run after month bundle to avoid delaying visible + spillover events.
-        Promise.allSettled([
-          prefetchWeekViewIntoOffline(familyId, preloadAnchorDate),
-          prefetchBacklogAndTrash(familyId).then(({ backlog, trash }) => {
-            setPlannerPreloadedBacklog(backlog);
-            setPlannerPreloadedTrash(trash);
-          }),
-          prefetchPlannerListEvents(familyId, preloadAnchorDate).then((rows) => {
-            setPlannerPreloadedListEvents(rows);
-          }),
-        ]).catch(() => {});
-      });
+      prefetchPlannerListEvents(familyId, preloadAnchorDate).then((rows) => {
+        setPlannerPreloadedListEvents(rows);
+      }),
+      prefetchWeekViewIntoOffline(familyId, preloadAnchorDate),
+      prefetchBacklogAndTrash(familyId).then(({ backlog, trash }) => {
+        setPlannerPreloadedBacklog(backlog);
+        setPlannerPreloadedTrash(trash);
+      }),
+    ]).then((results) => {
+      const monthWarmFailed = results.slice(1, 4).every((result) => result.status === 'rejected');
+      if (monthWarmFailed) {
+        console.warn('[WebContent] Planner preload month warm failed for key:', preloadKey);
+      }
+    });
   }, [familyId, refreshCalendarData, propSession, fetchPlannerExclusions]);
 
   const plannerChildrenKey = useMemo(
@@ -10454,6 +10449,7 @@ I can see you have ${children.length} child(ren) set up. How can I help you toda
           ) === 'done';
           const newStatus = isCurrentlyDone ? 'scheduled' : 'done';
           const dateKey = event.date_local || (event.start_ts && event.start_ts.split('T')[0]);
+          if (newStatus === 'done' && warnIfAttendanceDateTooFarAhead(dateKey)) return;
           const monthKey = `${plannerDate.getFullYear()}-${plannerDate.getMonth()}`;
           const cacheMonth = calendarDataCache[monthKey] || {};
           const shouldBroadcastGlobalPatch = !isShared || !contextChildId;

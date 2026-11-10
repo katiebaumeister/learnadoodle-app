@@ -37,6 +37,9 @@ class ChildOut(BaseModel):
     grade: Optional[str] = None
     grade_level: Optional[str] = None
     archived: Optional[bool] = False
+    # Bundled avatar key (prof1–prof10) or remote URL — same fields mobile/desktop persist on children.
+    avatar: Optional[str] = None
+    avatar_url: Optional[str] = None
 
 
 class ChildInviteSummaryOut(BaseModel):
@@ -59,6 +62,9 @@ class MemberOut(BaseModel):
     tutor_permission_profile: Optional[str] = None
     # Linked child/student row: which children.id this login is bound to (client uses for invite status + email)
     child_id: Optional[str] = None
+    # Bundled avatar key from profiles.avatar_url (prof1–prof10) when set.
+    avatar_url: Optional[str] = None
+    avatar: Optional[str] = None
 
 
 class PendingTutorInviteRow(BaseModel):
@@ -1040,20 +1046,36 @@ async def get_family_members(
         except Exception as e:
             log_event("family.get_members.family_table_error", user_id=user["id"], error=str(e))
 
-        # Get children
+        # Get children (include saved avatar keys so mobile/desktop stay consistent)
         try:
-            children_res = supabase.table("children").select("id, first_name, grade, grade_level, archived").eq("family_id", family_id).execute()
+            try:
+                children_res = (
+                    supabase.table("children")
+                    .select("id, first_name, grade, grade_level, archived, avatar, avatar_url")
+                    .eq("family_id", family_id)
+                    .execute()
+                )
+            except Exception:
+                children_res = (
+                    supabase.table("children")
+                    .select("id, first_name, grade, grade_level, archived, avatar_url")
+                    .eq("family_id", family_id)
+                    .execute()
+                )
             for child in (children_res.data or []):
                 first_name = child.get("first_name") or "Child"
                 grade = child.get("grade") or child.get("grade_level")
                 archived = child.get("archived") is True
+                avatar_key = _validate_bundled_avatar(child.get("avatar_url") or child.get("avatar"))
                 children.append(ChildOut(
                     id=child["id"],
                     name=first_name,
                     first_name=first_name,
                     grade=grade,
                     grade_level=child.get("grade_level"),
-                    archived=archived
+                    archived=archived,
+                    avatar=avatar_key,
+                    avatar_url=avatar_key,
                 ))
         except Exception as e:
             log_event("family.get_members.children_table_error", user_id=user["id"], error=str(e))
@@ -1093,7 +1115,20 @@ async def get_family_members(
         profiles_map: Dict[str, Dict[str, Optional[str]]] = {}
         if user_ids:
             try:
-                profiles_res = supabase.table("profiles").select("id, email, first_name, name").in_("id", user_ids).execute()
+                try:
+                    profiles_res = (
+                        supabase.table("profiles")
+                        .select("id, email, first_name, name, avatar_url")
+                        .in_("id", user_ids)
+                        .execute()
+                    )
+                except Exception:
+                    profiles_res = (
+                        supabase.table("profiles")
+                        .select("id, email, first_name, name")
+                        .in_("id", user_ids)
+                        .execute()
+                    )
                 for profile in (profiles_res.data or []):
                     pid = str(profile.get("id") or "").strip()
                     if not pid:
@@ -1101,6 +1136,7 @@ async def get_family_members(
                     profiles_map[pid] = {
                         "email": profile.get("email"),
                         "name": profile.get("name") or profile.get("first_name"),
+                        "avatar_url": _validate_bundled_avatar(profile.get("avatar_url")),
                     }
             except Exception as e:
                 log_event("family.get_members.profiles_table_error", user_id=user["id"], error=str(e))
@@ -1143,6 +1179,7 @@ async def get_family_members(
             child_scope_out = [str(x) for x in raw_scope if x is not None and str(x).strip() != ""]
             uid_raw = member.get("user_id")
             user_id_out = str(uid_raw).strip() if uid_raw is not None and str(uid_raw).strip() != "" else None
+            member_avatar = _validate_bundled_avatar((prof or {}).get("avatar_url"))
             members.append(MemberOut(
                 id=str(mid),
                 name=name,
@@ -1158,6 +1195,8 @@ async def get_family_members(
                     else None
                 ),
                 child_id=child_id_out,
+                avatar_url=member_avatar,
+                avatar=member_avatar,
             ))
 
         child_linked_via_accepted_invite = None

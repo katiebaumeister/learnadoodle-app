@@ -32,6 +32,7 @@ import TaskCreateModal from './TaskCreateModal';
 import { resolveCreateModalKind, createPaneOptionToModalKind } from '../lib/create/resolveCreateModalKind';
 import AssignmentSubmittalRequestModal from './subjects/AssignmentSubmittalRequestModal';
 import EventModal from './events/EventModal';
+import AttendanceFutureWarningHost from './attendance/AttendanceFutureWarningHost';
 import AddChildModal from './AddChildModal';
 import InviteChildModal from './InviteChildModal';
 import AddSubjectModal from './AddSubjectModal';
@@ -82,6 +83,7 @@ import { subscribeOnboardingCompleted } from '../lib/onboardingCrossTab';
 import { seedHomeWelcomeBulletinPost } from '../lib/homeWelcomeBulletin';
 import { useFamilyPlanningMode } from '../lib/useFamilyPlanningMode';
 import { getWorkspaceCapabilities, isSelfManagedStudentWithoutParent } from '../lib/planningMode';
+import { buildEventAssigneeOptions } from '../lib/eventAssigneeOptions';
 import { PlannerDiffProvider } from '../app/state/usePlannerDiffStore';
 import { DoodleCommandProvider } from '../app/state/useDoodleCommandStore';
 import { filterSubjectsForSchoolYear } from '../lib/assistant/commands/rosterHelpers';
@@ -379,11 +381,12 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
     return map[String(editingChild.id)]?.invite_email ?? null;
   }, [editingChild?.id, family?.members]);
 
-  const familyMembersForEventing = useMemo(() => {
+  const familyMembersForAssignments = useMemo(() => {
     const summaries = family?.child_invite_summaries && typeof family.child_invite_summaries === 'object'
       ? family.child_invite_summaries
       : {};
     const members = Array.isArray(family?.members) ? family.members : [];
+    const selfChildId = session?.child_id ? String(session.child_id) : '';
     return (children || []).map((child) => {
       const sid = String(child?.id || '');
       const summary = sid ? summaries[sid] || null : null;
@@ -398,11 +401,13 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
         ''
       ).trim().toLowerCase();
       const inviteStatus = inviteStatusRaw === 'connected' ? 'accepted' : inviteStatusRaw || 'none';
+      const rawName = child.first_name || child.name || 'Unknown';
+      const isSelf = !!selfChildId && selfChildId === sid;
       return {
         id: child.id,
         child_id: child.id,
-        first_name: child.first_name || child.name || 'Unknown',
-        name: child.first_name || child.name || 'Unknown',
+        first_name: isSelf ? 'Myself' : rawName,
+        name: isSelf ? 'Myself' : rawName,
         avatar: child.avatar || child.avatar_url || null,
         avatar_url: child.avatar_url || child.avatar || null,
         role: 'child',
@@ -410,7 +415,19 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
         invite_status: inviteStatus,
       };
     });
-  }, [children, family?.members, family?.child_invite_summaries]);
+  }, [children, family?.members, family?.child_invite_summaries, session?.child_id]);
+
+  const familyMembersForEventing = useMemo(
+    () =>
+      buildEventAssigneeOptions({
+        children: children || [],
+        members: family?.members || [],
+        currentUserId: user?.id || null,
+        currentChildId: session?.child_id || null,
+        childInviteSummaries: family?.child_invite_summaries || null,
+      }),
+    [children, family?.members, family?.child_invite_summaries, user?.id, session?.child_id]
+  );
 
   const closeLearningDayModal = useCallback(() => {
     setLearningDayModalState({ visible: false, event: null });
@@ -5848,7 +5865,7 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
           defaultCurriculumLessonId={taskModalDefaultCurriculumLessonId}
           requireParentApprovalDefault={taskModalSubmittalAfterCreate}
           familyId={familyId}
-          familyMembers={familyMembersForEventing}
+          familyMembers={familyMembersForAssignments}
         />
       ) : null}
 
@@ -5868,7 +5885,7 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
           defaultMaterialId={taskModalDefaultMaterialId}
           defaultNotes={taskModalDefaultNotes}
           familyId={familyId}
-          familyMembers={familyMembersForEventing}
+          familyMembers={familyMembersForAssignments}
         />
       ) : null}
 
@@ -6012,7 +6029,7 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
         <AssignmentEditModal
           visible
           familyId={familyId}
-          familyMembers={familyMembersForEventing}
+          familyMembers={familyMembersForAssignments}
           assignment={assignmentEditContext.assignment}
           linkedEvent={assignmentEditContext.linkedEvent}
           initialView={assignmentEditContext.view || 'edit'}
@@ -6066,6 +6083,8 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
           }}
         />
       ) : null}
+
+      <AttendanceFutureWarningHost />
 
       {/* Global Event Modal - available from any screen (family, planner, etc.) */}
       <EventModal

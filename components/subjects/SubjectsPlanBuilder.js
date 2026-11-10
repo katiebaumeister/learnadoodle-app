@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Pencil, Plus, Sparkles, Upload, X } from 'lucide-react';
 import { completeEvent, updateEventStatus } from '../../lib/services/attendanceClient';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 import { applyToCalendar, fixTargetGap, getAcademicYear, getFixTargetGapHistory, getPlanHealth, undoFixTargetGap } from '../../lib/services/academicYearClient';
 import { fetchSubjectCurriculumEventsStructure } from '../../lib/services/curriculumClient';
 import { autoAssignLessonsToUnlinkedEvents } from '../../lib/subjectLessonLinking';
@@ -6277,6 +6278,8 @@ export default function SubjectsPlanBuilder({
   const markEventAsAttendedFromAllEventsModal = useCallback(async (eventItem) => {
     const eventId = String(eventItem?.id || '').trim();
     if (!eventId) return;
+    const dayKey = String(eventItem?.date_local || eventItem?.start_ts || eventItem?.due_ts || '').slice(0, 10);
+    if (warnIfAttendanceDateTooFarAhead(dayKey)) return;
     setMarkingAttendanceEventId(eventId);
     setUpcomingEventsModalData((prev) => ({
       ...prev,

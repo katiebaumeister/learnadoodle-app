@@ -7,6 +7,7 @@ import { View, Text, TouchableOpacity, StyleSheet, TextInput, Modal, Platform } 
 import { X, Save, Calendar, Clock } from 'lucide-react';
 import { addManualAttendance } from '../../lib/services/attendanceClient';
 import { colors } from '../../theme/colors';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 
 export default function ManualAttendanceModal({
   visible,
@@ -42,6 +43,10 @@ export default function ManualAttendanceModal({
 
     if (!date) {
       setError('Please select a date');
+      return;
+    }
+
+    if (status === 'present' && warnIfAttendanceDateTooFarAhead(date)) {
       return;
     }
 

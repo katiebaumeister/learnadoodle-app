@@ -1,4 +1,4 @@
-import React, { useState, useImperativeHandle, forwardRef, useEffect, useMemo } from 'react';
+import React, { useState, useImperativeHandle, forwardRef, useEffect, useMemo, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, Platform } from 'react-native';
 import { ChevronLeft, ChevronRight, Check, BookOpen, Brain, FileText } from 'lucide-react';
 import { getChildColorFromAvatar, hexToRgba } from '../utils/avatarColors';
@@ -100,6 +100,9 @@ const AddChildForm = forwardRef(
     return arr.filter((i) => i !== otherItem).concat('Other');
   });
   const [avatar, setAvatar] = useState(initial.avatar || initial.avatar_url || 'prof1');
+  /** Skip re-applying initial when parent refetch (support profile etc.) would wipe in-progress chip edits */
+  const userEditedRef = useRef(false);
+  const appliedSyncKeyRef = useRef(null);
   const [showLearningSetup, setShowLearningSetup] = useState(false);
   const [showLearningProfile, setShowLearningProfile] = useState(false);
   const [showAdditionalNotes, setShowAdditionalNotes] = useState(false);
@@ -168,8 +171,13 @@ const AddChildForm = forwardRef(
     initial?.schoolYearEnd,
   ]);
 
-  // Update form when initial data changes (for edit mode) — key is stable across parent re-renders with same data
+  // Update form when initial data changes (for edit mode) — key is stable across parent re-renders with same data.
+  // Do not re-apply after the user has edited: background fetches (support profile, academic year) used to wipe interests chips.
   useEffect(() => {
+    if (appliedSyncKeyRef.current === initialSyncKey) return;
+    if (userEditedRef.current && appliedSyncKeyRef.current != null) return;
+    appliedSyncKeyRef.current = initialSyncKey;
+    userEditedRef.current = false;
     if (initial.name !== undefined) setName(initial.name || '');
     if (initial.nickname !== undefined) setNickname(initial.nickname || '');
     if (initial.age !== undefined) {
@@ -217,6 +225,10 @@ const AddChildForm = forwardRef(
     if (initial.schoolYearEnd !== undefined) setSchoolYearEnd(initial.schoolYearEnd || '');
   }, [initialSyncKey]);
 
+  const markEdited = () => {
+    userEditedRef.current = true;
+  };
+
   const avatarSources = {
     prof1: require('../assets/prof1.png'),
     prof2: require('../assets/prof2.png'),
@@ -231,6 +243,7 @@ const AddChildForm = forwardRef(
   };
 
   const toggleFromList = (value, list, setList) => {
+    markEdited();
     if (list.includes(value)) setList(list.filter(v => v !== value));
     else setList([...list, value]);
   };
@@ -425,7 +438,7 @@ const AddChildForm = forwardRef(
               <Text style={styles.label}>Follow State Standards?</Text>
               <View style={styles.chipsWrap}>
                 {STATES.map(s => (
-                  <TouchableOpacity key={s} style={[styles.chip, standardsState === s && styles.chipSelected]} onPress={() => setStandardsState(s)}>
+                  <TouchableOpacity key={s} style={[styles.chip, standardsState === s && styles.chipSelected]} onPress={() => { markEdited(); setStandardsState(s); }}>
                     <Text style={[styles.chipText, standardsState === s && styles.chipTextSelected]}>{s}</Text>
                   </TouchableOpacity>
                 ))}
@@ -440,16 +453,16 @@ const AddChildForm = forwardRef(
                   </TouchableOpacity>
                 ))}
                 {interests && interests.filter((i) => typeof i === 'string' && i.startsWith('Other: ')).map((custom) => (
-                  <TouchableOpacity key={custom} style={[styles.chip, styles.chipSelected]} onPress={() => setInterests((prev) => prev.filter((i) => i !== custom))}>
+                  <TouchableOpacity key={custom} style={[styles.chip, styles.chipSelected]} onPress={() => { markEdited(); setInterests((prev) => prev.filter((i) => i !== custom)); }}>
                     <Text style={[styles.chipText, styles.chipTextSelected]}>{custom.replace(/^Other: \s*/, '')}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
               {interests && interests.includes('Other') && (
                 <View style={styles.otherInterestRow}>
-                  <TextInput style={[styles.input, styles.otherInterestInput]} placeholder="Type interest, then tap Add" value={otherInterest} onChangeText={setOtherInterest} placeholderTextColor={MUTED}
-                    onSubmitEditing={() => { const t = otherInterest.trim(); if (!t) return; setInterests((prev) => [...prev.filter((i) => i !== 'Other'), `Other: ${t}`]); setOtherInterest(''); }} />
-                  <TouchableOpacity onPress={() => { const t = otherInterest.trim(); if (!t) return; setInterests((prev) => [...prev.filter((i) => i !== 'Other'), `Other: ${t}`]); setOtherInterest(''); }} style={[styles.otherConfirmButton, !otherInterest.trim() && styles.otherConfirmButtonDisabled]} disabled={!otherInterest.trim()}>
+                  <TextInput style={[styles.input, styles.otherInterestInput]} placeholder="Type interest, then tap Add" value={otherInterest} onChangeText={(t) => { markEdited(); setOtherInterest(t); }} placeholderTextColor={MUTED}
+                    onSubmitEditing={() => { const t = otherInterest.trim(); if (!t) return; markEdited(); setInterests((prev) => [...prev.filter((i) => i !== 'Other'), `Other: ${t}`]); setOtherInterest(''); }} />
+                  <TouchableOpacity onPress={() => { const t = otherInterest.trim(); if (!t) return; markEdited(); setInterests((prev) => [...prev.filter((i) => i !== 'Other'), `Other: ${t}`]); setOtherInterest(''); }} style={[styles.otherConfirmButton, !otherInterest.trim() && styles.otherConfirmButtonDisabled]} disabled={!otherInterest.trim()}>
                     <Check size={20} color={otherInterest.trim() ? '#ffffff' : MUTED} strokeWidth={2.5} />
                     <Text style={[styles.otherConfirmButtonText, !otherInterest.trim() && styles.otherConfirmButtonTextDisabled]}>Add</Text>
                   </TouchableOpacity>

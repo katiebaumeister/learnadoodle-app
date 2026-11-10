@@ -254,7 +254,6 @@ export default function CalendarEventCreateModal({
     const next = {};
     if (!title.trim()) next.title = 'Title is required';
     if (!startDate) next.date = 'Date is required';
-    if (assigneeIds.length === 0) next.assignee = 'Select at least one student';
     const timeCheck = validateOptionalEventTimes({ startTime, endTime });
     if (!timeCheck.ok) next.time = timeCheck.error;
     if (!isRepeating && endDate && startDate) {
@@ -474,7 +473,7 @@ export default function CalendarEventCreateModal({
           onSave={isEditMode ? undefined : handleSave}
           onBlockedSave={isEditMode ? undefined : () => validate()}
           saving={submitting}
-          saveDisabled={!title.trim() || assigneeIds.length === 0}
+          saveDisabled={!title.trim()}
           saveLabel={isEditMode ? 'Save changes' : 'Save changes'}
           validationBanner={validationBanner}
           maxWidth={CREATE_EVENT_MODAL_MAX_WIDTH}
@@ -492,7 +491,7 @@ export default function CalendarEventCreateModal({
               secondaryActions={scopeSecondaryActions}
               accent="#9ECFFB"
               disabled={submitting}
-              visuallyDisabled={!title.trim() || assigneeIds.length === 0}
+              visuallyDisabled={!title.trim()}
               loading={submitting}
               onBlockedPrimary={() => validate()}
             />
@@ -524,6 +523,7 @@ export default function CalendarEventCreateModal({
             selectedIds={assigneeIds}
             onChange={setAssigneeIds}
             error={errors.assignee}
+            required={false}
           />
 
           <ScheduleDateFields

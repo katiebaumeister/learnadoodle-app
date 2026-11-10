@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'rea
 import { ChevronLeft, ChevronRight, Download, Check, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { colors, shadows } from '../../theme/colors';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 
 export default function Attendance({ familyId }) {
   const [monthStart, setMonthStart] = useState(() => {
@@ -73,6 +74,7 @@ export default function Attendance({ familyId }) {
 
   const setQuick = async (childId, dayISO, status) => {
     try {
+      if (status === 'present' && warnIfAttendanceDateTooFarAhead(dayISO)) return;
       // Map UI intents to exceptions API
       let mappedStatus = status;
       let minutes = 0;

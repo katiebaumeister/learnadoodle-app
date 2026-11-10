@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import Sidebar, { RAIL_EXPANDED_WIDTH } from './Sidebar';
+import PhoneTabBar from './PhoneTabBar';
+import { applyPhoneBrowserDocument, detectPhoneBrowser } from '../../lib/phoneBrowser';
 
 /**
  * AppShell - Global layout wrapper
@@ -18,7 +20,12 @@ export default function AppShell({
   flushToEdge = false,
   disabled = false,
 }) {
-  const leftPaneWidth = leftPane?.width || 360;
+  const phoneLayout = Platform.OS === 'web' && detectPhoneBrowser();
+  const leftPaneWidth = phoneLayout ? '100%' : (leftPane?.width || 360);
+
+  useEffect(() => {
+    applyPhoneBrowserDocument();
+  }, []);
 
   return (
     <View style={styles.appContainer}>
@@ -27,7 +34,7 @@ export default function AppShell({
         {...(Platform.OS === 'web' ? { className: 'glass-frame' } : {})}
       >
         <View style={styles.contentRow}>
-          {sidebar ? (
+          {sidebar && !phoneLayout ? (
             <View style={[styles.sidebarContainer, { width: RAIL_EXPANDED_WIDTH }]}>
               <Sidebar
                 {...sidebar}
@@ -45,13 +52,16 @@ export default function AppShell({
                 <View
                   style={[
                     styles.leftPaneContainer,
+                    phoneLayout && leftPane.visible && styles.leftPaneContainerPhone,
                     leftPane.visible
                       ? [
                           styles.leftPaneContainerOpen,
-                          {
-                            width: leftPaneWidth,
-                            maxWidth: leftPaneWidth,
-                          },
+                          phoneLayout
+                            ? null
+                            : {
+                                width: leftPaneWidth,
+                                maxWidth: leftPaneWidth,
+                              },
                         ]
                       : styles.leftPaneContainerClosed,
                   ]}
@@ -62,7 +72,7 @@ export default function AppShell({
                   <View
                     style={[
                       styles.leftPaneInner,
-                      { width: leftPaneWidth },
+                      phoneLayout ? styles.leftPaneInnerPhone : { width: leftPaneWidth },
                       leftPane.visible ? styles.leftPaneInnerOpen : styles.leftPaneInnerClosed,
                     ]}
                     pointerEvents={leftPane.visible ? 'auto' : 'none'}
@@ -72,7 +82,7 @@ export default function AppShell({
                 </View>
               ) : null}
 
-              {sectionNav ? (
+              {sectionNav && !phoneLayout ? (
                 <View style={styles.sectionNavContainer}>{sectionNav}</View>
               ) : null}
 
@@ -80,11 +90,12 @@ export default function AppShell({
                 style={[
                   styles.mainSurface,
                   styles.mainColumn,
-                  leftPane?.content && styles.mainSurfaceWithLeftPane,
-                  leftPane?.content && (leftPane.visible
+                  !phoneLayout && leftPane?.content && styles.mainSurfaceWithLeftPane,
+                  !phoneLayout && leftPane?.content && (leftPane.visible
                     ? styles.mainSurfaceLeftPaneOpen
                     : styles.mainSurfaceLeftPaneClosed),
                   flushToEdge && styles.mainSurfaceFlush,
+                  phoneLayout && styles.mainSurfacePhone,
                 ]}
                 {...(Platform.OS === 'web' ? { className: 'glass-surface' } : {})}
               >
@@ -121,6 +132,15 @@ export default function AppShell({
             </View>
           </View>
         </View>
+        {phoneLayout ? (
+          <PhoneTabBar
+            topActive={sidebar?.topActive}
+            onSelect={(key) => {
+              if (key === 'create') sidebar?.onOpenNew?.();
+              else sidebar?.onSelectTop?.(key);
+            }}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -325,5 +345,37 @@ const styles = StyleSheet.create({
   mainSurfaceFlush: {
     paddingHorizontal: 0,
     paddingVertical: 0,
+  },
+  mainSurfacePhone: {
+    marginTop: 0,
+    marginRight: 0,
+    marginBottom: 0,
+    marginLeft: 0,
+    borderRadius: 0,
+    borderWidth: 0,
+    ...(Platform.OS === 'web' && {
+      minHeight: '100vh',
+      paddingBottom: 'calc(84px + env(safe-area-inset-bottom))',
+    }),
+  },
+  leftPaneContainerPhone: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    maxWidth: '100%',
+    marginTop: 0,
+    marginBottom: 0,
+    zIndex: 40,
+    ...(Platform.OS === 'web' && {
+      paddingBottom: 'calc(84px + env(safe-area-inset-bottom))',
+    }),
+  },
+  leftPaneInnerPhone: {
+    width: '100%',
+    borderRadius: 0,
+    borderWidth: 0,
   },
 });

@@ -48,6 +48,8 @@ import DayEventsPanel from './DayEventsPanel';
 import AttendanceExportModal from './AttendanceExportModal';
 import { useToast } from '../../Toast';
 import { TOKENS } from './constants';
+import { latestAttendanceMarkableYmd } from '../../../lib/attendanceDateGuard';
+import { warnIfAttendanceDateTooFarAhead } from '../../../lib/attendanceFutureWarning';
 import { isAllDayEvent, isTimelessUntimedEvent } from '../plannerListTableUtils';
 import { resolveCalendarYearRange, buildMonthsInRange } from '../plannerYearRange';
 import { sourceForChild } from '../../ui/ChildAvatarCluster';
@@ -1121,6 +1123,7 @@ export default function AttendanceView({
     const normChildId = viewingAllChildren ? null : String(selectedDay.childId);
     const event = selectedDayEvents.find((e) => e.id === eventId);
     const isUnmark = selectedDayAttendanceByEventId[eventId] === 'present';
+    if (!isUnmark && warnIfAttendanceDateTooFarAhead(normKey)) return;
     const patchedAttendances = [];
     try {
       if (isUnmark) {
@@ -1249,6 +1252,7 @@ export default function AttendanceView({
   const handleMarkDayAttended = useCallback(async (dateKey, childId) => {
     if (!familyIdResolved || !childId) return;
     const normKey = String(dateKey).slice(0, 10);
+    if (warnIfAttendanceDateTooFarAhead(normKey)) return;
     const normChildId = String(childId);
     const dayEventsForChild = eventsByDateChild[normKey]?.[normChildId] || [];
     const classDayEventsForChild = dayEventsForChild.filter(
@@ -1445,11 +1449,7 @@ export default function AttendanceView({
     if (offDayKeys.has(String(dateKey).slice(0, 10))) {
       return;
     }
-    // Future days can never be attended.
-    if (String(dateKey).slice(0, 10) > toLocalYYYYMMDD(new Date())) {
-      toast.push("You can't mark attendance for a future day.");
-      return;
-    }
+    if (warnIfAttendanceDateTooFarAhead(dateKey)) return;
     if (childId === FAMILY_HEATMAP_CHILD_ID) {
       await Promise.all(
         visibleHeatmapChildren.map((child) => handleMarkDayAttended(dateKey, child.id))
@@ -1469,9 +1469,9 @@ export default function AttendanceView({
     try {
       const patchedAttendances = [];
       const undoEvents = [];
-      const todayKey = toLocalYYYYMMDD(new Date());
-      // Never mark future days as attended.
-      const dateKeys = getDateKeysInRange(startDate, endDate).filter((k) => k <= todayKey);
+      const latestKey = latestAttendanceMarkableYmd();
+      // Skip days more than one day past today (timezone grace).
+      const dateKeys = getDateKeysInRange(startDate, endDate).filter((k) => k <= latestKey);
       if (dateKeys.length === 0) {
         toast.push('Nothing to mark in that range yet.');
         return;

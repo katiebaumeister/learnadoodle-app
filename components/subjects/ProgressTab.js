@@ -32,6 +32,7 @@ import {
 import ChildAvatarCluster, { sourceForChild } from '../ui/ChildAvatarCluster';
 import { supabase } from '../../lib/supabase';
 import { createAttendanceLog, deleteAttendanceLog, updateAttendanceLog } from '../../lib/services/recordsClient';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 import { ATTENDANCE_COLORS } from '../planner/attendance/constants';
 
 const WEB_HEADING_FONT = Platform.OS === 'web'
@@ -1173,10 +1174,9 @@ export default function ProgressTab({
       && (!row?.childId || targetChildIds.includes(String(row.childId)))
     ));
     const hasPresent = existingRows.some((row) => ['present', 'partial'].includes(String(row?.status || '').toLowerCase()));
-    const todayYmd = new Date().toISOString().slice(0, 10);
-    const isFutureDate = normKey > todayYmd;
     // Future unmark should return to Upcoming (no explicit attendance row), not Absent.
-    const nextStatus = hasPresent ? (isFutureDate ? null : 'absent') : 'present';
+    const nextStatus = hasPresent ? 'absent' : 'present';
+    if (nextStatus === 'present' && warnIfAttendanceDateTooFarAhead(normKey)) return;
     const minutes = getEventMinutes(event);
     const subjectMatch = subjectDetails.find(({ subject }) => String(subject?.id || '') === String(event?.subject_id || event?.subjectId || ''));
     if (targetChildIds.length > 0) {

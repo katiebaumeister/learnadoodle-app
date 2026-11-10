@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, TextInput, Alert, ScrollView, Platform, Switch, Modal, Image } from 'react-native';
 import { Edit, Plus, Copy, ExternalLink, LogOut, Trash2, ShoppingBag, HelpCircle, BookOpen, MessageSquare, ChevronRight, ChevronLeft, ChevronDown, Key, X, Heart, FileText, Sparkles, Send, Eye, EyeOff, Pencil, Check, User, Link2, Bell, CreditCard, AlertTriangle, RotateCw, MoreVertical } from 'lucide-react';
-import { getFamilyMembers, inviteTutor, updateTutorScope, getMe, resetFamilyData, getAPIBase, deleteAccount, requestPersonalDataExport, setOnboardingPlanningMode, deleteGuestMember, permanentDeleteChild } from '../../lib/apiClient';
+import { getFamilyMembers, inviteTutor, updateTutorScope, getMe, resetFamilyData, getAPIBase, deleteAccount, requestPersonalDataExport, setOnboardingPlanningMode, deleteGuestMember, permanentDeleteChild, submitFeedback } from '../../lib/apiClient';
 import { getPlanDefaultsFromSettings } from '../../lib/services/plannerSettingsClient';
 import { supabase } from '../../lib/supabase';
 import { colors } from '../../theme/colors';
@@ -548,13 +548,9 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
   const [appearanceGoalMenuOpen, setAppearanceGoalMenuOpen] = useState(false);
   
   // Feedback form state
-  const [feedbackSubject, setFeedbackSubject] = useState('');
   const [feedbackDescription, setFeedbackDescription] = useState('');
-  const [feedbackType, setFeedbackType] = useState('');
   const [feedbackFieldErrors, setFeedbackFieldErrors] = useState({
-    subject: '',
     description: '',
-    type: '',
   });
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
@@ -1814,7 +1810,7 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
 
   const handleEmailPress = () => {
     if (Platform.OS === 'web') {
-      window.location.href = 'mailto:support@learnadoodle.com';
+      window.location.href = 'mailto:contact@learnadoodle.com';
     }
   };
 
@@ -4650,10 +4646,8 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
                   style={styles.feedbackSuccessButton}
                   onPress={() => {
                     setFeedbackSubmitted(false);
-                    setFeedbackSubject('');
                     setFeedbackDescription('');
-                    setFeedbackType('');
-                    setFeedbackFieldErrors({ subject: '', description: '', type: '' });
+                    setFeedbackFieldErrors({ description: '' });
                   }}
                   {...(Platform.OS === 'web' && { cursor: 'pointer' })}
                 >
@@ -4670,9 +4664,9 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
             
             <View style={styles.feedbackFormContainer}>
               <View style={styles.feedbackLeftColumn}>
-                <Text style={styles.feedbackSectionTitle}>Describe your issue</Text>
+                <Text style={styles.feedbackSectionTitle}>Feedback</Text>
                 <Text style={styles.feedbackHelpText}>
-                  Please describe the issue you are experiencing in as much detail as possible. This will help us understand what's going on.
+                  Share feedback or ask a question.
                 </Text>
               </View>
               
@@ -4682,28 +4676,6 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
                   <View style={styles.feedbackInputDisabled}>
                     <Text style={styles.feedbackInputDisabledText}>{user?.email || profile?.email || ''}</Text>
                   </View>
-                </View>
-                
-                <View style={styles.feedbackField}>
-                  <Text style={styles.feedbackLabel}>Subject <Text style={styles.feedbackRequired}>*</Text></Text>
-                  <TextInput
-                    style={[
-                      styles.feedbackInput,
-                      feedbackFieldErrors.subject && styles.feedbackInputError,
-                    ]}
-                    value={feedbackSubject}
-                    onChangeText={(text) => {
-                      setFeedbackSubject(text);
-                      if (feedbackFieldErrors.subject) {
-                        setFeedbackFieldErrors((prev) => ({ ...prev, subject: '' }));
-                      }
-                    }}
-                    placeholder="Brief description of your issue"
-                    placeholderTextColor="#9ca3af"
-                  />
-                  {feedbackFieldErrors.subject ? (
-                    <Text style={styles.feedbackFieldError}>{feedbackFieldErrors.subject}</Text>
-                  ) : null}
                 </View>
                 
                 <View style={styles.feedbackField}>
@@ -4732,43 +4704,6 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
                   ) : null}
                 </View>
                 
-                <View style={styles.feedbackField}>
-                  <Text style={styles.feedbackLabel}>Type of issue <Text style={styles.feedbackRequired}>*</Text></Text>
-                  <View style={styles.feedbackTypeSelector}>
-                    {[
-                      { value: 'bug', label: 'Bug Report' },
-                      { value: 'feature', label: 'Feature Request' },
-                      { value: 'question', label: 'Question' },
-                      { value: 'other', label: 'Other' },
-                    ].map((option) => (
-                      <TouchableOpacity
-                        key={option.value}
-                        style={[
-                          styles.feedbackTypeOption,
-                          feedbackType === option.value && styles.feedbackTypeOptionSelected
-                        ]}
-                        onPress={() => {
-                          setFeedbackType(option.value);
-                          if (feedbackFieldErrors.type) {
-                            setFeedbackFieldErrors((prev) => ({ ...prev, type: '' }));
-                          }
-                        }}
-                        {...(Platform.OS === 'web' && { cursor: 'pointer' })}
-                      >
-                        <Text style={[
-                          styles.feedbackTypeOptionText,
-                          feedbackType === option.value && styles.feedbackTypeOptionTextSelected
-                        ]}>
-                          {option.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  {feedbackFieldErrors.type ? (
-                    <Text style={styles.feedbackFieldError}>{feedbackFieldErrors.type}</Text>
-                  ) : null}
-                </View>
-                
                 <TouchableOpacity
                   style={[
                     styles.feedbackSubmitButton,
@@ -4776,41 +4711,34 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
                   ]}
                   onPress={async () => {
                     const errors = {
-                      subject: !feedbackSubject.trim() ? 'Required' : '',
                       description: !feedbackDescription.trim() ? 'Required' : '',
-                      type: !feedbackType ? 'Required' : '',
                     };
                     setFeedbackFieldErrors(errors);
-                    if (errors.subject || errors.description || errors.type) {
+                    if (errors.description) {
                       return;
                     }
                     
                     setSubmittingFeedback(true);
                     
                     try {
-                      // Save feedback to database
-                      const { error } = await supabase
-                        .from('feedback')
-                        .insert({
-                          user_id: user?.id,
-                          email: user?.email || profile?.email,
-                          subject: feedbackSubject,
-                          description: feedbackDescription,
-                          type: feedbackType,
-                          family_id: family?.id || familyId,
-                        });
-                      
-                      if (error) {
-                        console.error('Error saving feedback:', error);
-                        // Still show success even if DB fails - we don't want to frustrate the user
+                      const description = feedbackDescription.trim();
+                      const { data, error } = await submitFeedback({
+                        description,
+                      });
+                      if (error || !data?.success) {
+                        const message =
+                          (error && (error.message || String(error))) ||
+                          'Could not send feedback right now. Please try again or email contact@learnadoodle.com.';
+                        toast.push(message, 'error');
+                        return;
                       }
-                      
-                      // Show success screen
                       setFeedbackSubmitted(true);
                     } catch (err) {
                       console.error('Error submitting feedback:', err);
-                      // Still show success - better UX
-                      setFeedbackSubmitted(true);
+                      toast.push(
+                        'Could not send feedback right now. Please try again or email contact@learnadoodle.com.',
+                        'error',
+                      );
                     } finally {
                       setSubmittingFeedback(false);
                     }

@@ -40,6 +40,7 @@ import MaterialDocViewerModal, {
   getMaterialFileTypeLabel,
 } from '../materials/MaterialDocViewerModal';
 import { useToast } from '../Toast';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 import { comingSoonModalStyles } from '../../theme/comingSoonModalTheme';
 import MarkAllAttendedModal from './MarkAllAttendedModal';
 import SubjectPastEventsGradesModal from './SubjectPastEventsGradesModal';
@@ -3452,6 +3453,7 @@ export default function SubjectDetailPage({
       (r) => String(r?.event_id || '') === String(eventId) && String(r?.day_date || '').slice(0, 10) === normKey
     );
     const isMarkedPresent = uiDayRecordsForEvent.some((r) => String(r?.status || '').toLowerCase() === 'present');
+    if (!isMarkedPresent && warnIfAttendanceDateTooFarAhead(normKey)) return;
     let plannerPatchedAttendances = [];
 
     // Optimistic UI: immediately reflect toggle
@@ -3631,6 +3633,7 @@ export default function SubjectDetailPage({
   const handleMarkAllAttendedForDate = useCallback(async (dateKey) => {
     if (!familyId || !dateKey) return;
     const normKey = String(dateKey).slice(0, 10);
+    if (warnIfAttendanceDateTooFarAhead(normKey)) return;
     const dayEvents = (subjectEvents || []).filter((event) => getEventDateKey(event) === normKey);
     if (!dayEvents.length) return;
     let plannerPatchedAttendances = [];
@@ -3787,6 +3790,10 @@ export default function SubjectDetailPage({
       return true;
     });
     const hasPresent = uiDayRecords.some((record) => String(record?.status || '').toLowerCase() === 'present');
+    if (!hasPresent && warnIfAttendanceDateTooFarAhead(normKey)) {
+      pendingDayToggleKeysRef.current.delete(normKey);
+      return;
+    }
     const fallbackChildIds = [
       ...new Set([
         ...(assignedChildren || []).map((id) => String(id)),

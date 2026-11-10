@@ -22,7 +22,7 @@ export default function FamilyApproachSelector({
   family,
   onFamilyUpdate,
   readOnly = false,
-  fieldLabel = 'How your family uses Learnadoodle',
+  fieldLabel = 'Learning approach',
   onMenuOpenChange = null,
   studentSelfManagedNoParent = false,
 }) {
@@ -58,6 +58,7 @@ export default function FamilyApproachSelector({
       if (res?.error) throw new Error(res.error?.message || res.error || 'Failed to update approach');
       onFamilyUpdate?.({ ...(family || {}), default_planning_mode: nextGoalId });
       dispatchPlanningModeChanged(nextGoalId);
+      toast.push('Preferences saved', 'success');
     } catch (err) {
       toast.push(err?.message || 'Could not update learning approach', 'error');
     } finally {
@@ -80,6 +81,7 @@ export default function FamilyApproachSelector({
       const updated = { ...(family || {}), default_planning_mode: nextGoalId, feature_settings: { ...defaults, learningAreas: true } };
       onFamilyUpdate?.(updated);
       dispatchPlanningModeChanged(nextGoalId);
+      toast.push('Preferences saved', 'success');
     } catch (err) {
       toast.push(err?.message || 'Could not update settings', 'error');
     } finally {
@@ -98,14 +100,18 @@ export default function FamilyApproachSelector({
 
   const handleToggleFeature = useCallback(async (key, newValue) => {
     if (!familyId || readOnly) return;
+    const previousSettings = featureSettings;
     const nextSettings = { ...featureSettings, [key]: newValue, learningAreas: true };
     setSavingFeatures(true);
+    // Optimistic UI via parent update; roll back on failure.
+    onFamilyUpdate?.({ ...(family || {}), feature_settings: nextSettings });
     try {
       const res = await saveFamilyFeatureSettings(familyId, nextSettings);
       if (res?.error) throw new Error(res.error?.message || 'Failed to save');
-      onFamilyUpdate?.({ ...(family || {}), feature_settings: nextSettings });
       dispatchPlanningModeChanged(currentGoalId);
+      toast.push('Preferences saved', 'success');
     } catch (err) {
+      onFamilyUpdate?.({ ...(family || {}), feature_settings: previousSettings });
       toast.push(err?.message || 'Could not save feature settings', 'error');
     } finally {
       setSavingFeatures(false);
@@ -162,6 +168,9 @@ export default function FamilyApproachSelector({
       {/* Section 2: Feature Toggles */}
       <View style={styles.featuresSection}>
         <Text style={styles.featuresSectionTitle}>Features</Text>
+        <Text style={styles.featuresIntro}>
+          Choose which tools appear in your workspace. Turning a feature off won’t delete your data.
+        </Text>
         <View style={styles.togglesList}>
           {PREFERENCE_FEATURE_TOGGLE_DEFS.map((def) => {
             const isOn = featureSettings[def.key] ?? false;
@@ -188,10 +197,10 @@ export default function FamilyApproachSelector({
       {/* Confirmation dialog */}
       <ConfirmDialog
         visible={!!pendingApproachChange}
-        title="Apply suggested setup?"
-        message={`Switching to ${pendingLabel} can update your feature settings to match that style. Your existing subjects, assignments, materials, grades, attendance, and planner events will not be deleted.`}
+        title="Apply suggested features?"
+        message={`Switching to ${pendingLabel} can update which tools are turned on. Your existing data stays intact either way.`}
         confirmLabel="Apply suggested settings"
-        cancelLabel="Cancel"
+        cancelLabel="Keep current features"
         brandConfirm
         onConfirm={() => {
           const next = pendingApproachChange;
@@ -233,6 +242,7 @@ const styles = {
     fontSize: 13,
     color: '#6B7280',
     marginTop: 10,
+    marginBottom: 4,
     ...(Platform.OS === 'web' && {
       fontFamily: '"Cooper Hewitt", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     }),
@@ -299,7 +309,7 @@ const styles = {
     color: '#0F172A',
   },
   featuresSection: {
-    paddingTop: 4,
+    paddingTop: 8,
   },
   featuresSectionTitle: {
     fontSize: 16,
@@ -308,6 +318,15 @@ const styles = {
     marginBottom: 6,
     ...(Platform.OS === 'web' && {
       fontFamily: '"League Spartan", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    }),
+  },
+  featuresIntro: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#64748B',
+    marginBottom: 10,
+    ...(Platform.OS === 'web' && {
+      fontFamily: '"Cooper Hewitt", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     }),
   },
   togglesList: {

@@ -577,7 +577,11 @@ export default function EditSubjectSettingsModal({
   };
 
   const handleSave = async () => {
-    if (!subject?.id || !familyId || saving) return;
+    if (saving) return;
+    if (!subject?.id || !familyId) {
+      setValidationBanner('Subject is still loading. Try again in a moment.');
+      return;
+    }
     const detailsError = validateDetails();
     if (detailsError) {
       setValidationBanner(detailsError);

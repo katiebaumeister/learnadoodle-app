@@ -2,43 +2,30 @@ import React from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
   CalendarDays,
-  FolderOpen,
   GraduationCap,
+  Home,
+  Library,
   Lightbulb,
-  Megaphone,
+  MessageCircle,
+  UserCircle,
 } from 'lucide-react';
-import { HOME_WELCOME_INTRO } from '../../lib/homeWelcomeBulletin';
+import { HOME_GETTING_STARTED_ITEMS, HOME_WELCOME_INTRO } from '../../lib/homeWelcomeBulletin';
 
-const GETTING_STARTED = [
-  {
-    Icon: GraduationCap,
-    iconColor: '#2563EB',
-    iconBg: 'rgba(37, 99, 235, 0.1)',
-    title: 'Create your school year',
-    description: 'Set up terms, schedules, and your family\u2019s learning calendar.',
-  },
-  {
-    Icon: CalendarDays,
-    iconColor: '#6366F1',
-    iconBg: 'rgba(99, 102, 241, 0.1)',
-    title: 'Schedule lessons in Planner',
-    description: 'Plan classes, events, and daily learning on your calendar.',
-  },
-  {
-    Icon: Megaphone,
-    iconColor: '#D97706',
-    iconBg: 'rgba(217, 119, 6, 0.12)',
-    title: 'Share announcements in Subjects',
-    description: 'Keep everyone informed about what\u2019s happening in each class.',
-  },
-  {
-    Icon: FolderOpen,
-    iconColor: '#0D9488',
-    iconBg: 'rgba(13, 148, 136, 0.1)',
-    title: 'Organize resources in Materials',
-    description: 'Store files, links, and lesson materials in one place.',
-  },
-];
+const ICON_BY_KEY = {
+  home: Home,
+  messages: MessageCircle,
+  planner: CalendarDays,
+  subjects: GraduationCap,
+  materials: Library,
+  'school-year': UserCircle,
+};
+
+const GETTING_STARTED = HOME_GETTING_STARTED_ITEMS.map((item) => ({
+  ...item,
+  Icon: ICON_BY_KEY[item.key] || MessageCircle,
+  iconColor: item.iconTint || '#4EA8DF',
+  iconBg: item.iconBg || 'rgba(78, 168, 223, 0.12)',
+}));
 
 export default function HomeWelcomeBulletinBody({ textStyle = null, compact = false }) {
   const bodyStyle = textStyle || styles.bodyText;

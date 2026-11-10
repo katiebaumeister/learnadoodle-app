@@ -1638,10 +1638,6 @@ export default function EventDetails({ event, onEventUpdated, onEventDeleted, fa
       errors.endDate = 'End date cannot be before the start date';
     }
     
-    if (assigneeIds.length === 0) {
-      errors.assignee = 'At least one assignee is required';
-    }
-
     if (!ignoreRecurrenceValidationRef.current && isRecurring && placement === 'calendar' && !isSingleSeriesOccurrenceEdit) {
       if (recurrenceType === 'weekly' && (!Array.isArray(recurrenceWeekdays) || recurrenceWeekdays.length === 0)) {
         errors.recurrenceWeekdays = 'Select at least one weekday';
@@ -5434,7 +5430,7 @@ export default function EventDetails({ event, onEventUpdated, onEventDeleted, fa
       
       <View style={styles.formGroup}>
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Choose one or more family members <Text style={{ color: '#ef4444' }}>*</Text></Text>
+          <Text style={styles.fieldLabel}>Choose one or more family members</Text>
           <SafeView style={[
             styles.dropdownContainer,
             validationErrors.assignee && styles.dropdownContainerError,
@@ -5442,6 +5438,14 @@ export default function EventDetails({ event, onEventUpdated, onEventDeleted, fa
             <ChipRow style={styles.dropdownRow}>
               {familyMembers.map((m) => {
                 const isSelected = assigneeIds.includes(m.id);
+                const role = String(m?.member_role || m?.role || '').toLowerCase();
+                const isChild = role === 'child' || role === 'student';
+                const isSelf =
+                  (isChild && session?.child_id && String(m.id) === String(session.child_id)) ||
+                  (!isChild &&
+                    authUser?.id &&
+                    (String(m.user_id || '') === String(authUser.id) || String(m.id) === String(authUser.id)));
+                const displayName = isSelf ? 'Myself' : (m.name || m.first_name || 'Member');
                 return (
                   <TouchableOpacity
                     key={m.id}
@@ -5473,7 +5477,7 @@ export default function EventDetails({ event, onEventUpdated, onEventDeleted, fa
                         isSelected && [styles.assigneePillTextActive, styles.dropdownOptionTextActive],
                       ]}
                     >
-                      {m.name}
+                      {displayName}
                     </Text>
                   </TouchableOpacity>
                 );

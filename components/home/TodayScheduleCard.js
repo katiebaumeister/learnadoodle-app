@@ -6,6 +6,7 @@ import { colors } from '../../theme/colors';
 import { getEventChildIdsForDisplay } from '../../lib/utils/eventChildIds';
 import ChildAvatarCluster from '../ui/ChildAvatarCluster';
 import { completeEvent, updateEventStatus } from '../../lib/services/attendanceClient';
+import { warnIfAttendanceDateTooFarAhead } from '../../lib/attendanceFutureWarning';
 import {
   isSharedMultiChildEvent,
   resolveEventDoneStatusForPlanner,
@@ -248,6 +249,7 @@ export default function TodayScheduleCard({
         : resolveEventDoneStatusForPlanner(ev, [], children, contextChildId) === 'done';
       const nextDone = !wasDone;
       const dayKey = String(ev.date_local || ev.start_ts || '').slice(0, 10);
+      if (nextDone && warnIfAttendanceDateTooFarAhead(dayKey)) return;
       setAttendanceOptimistic((p) => ({ ...p, [ev.id]: nextDone }));
       const shouldBroadcastGlobalPatch = !isShared || Boolean(contextChildId);
       if (shouldBroadcastGlobalPatch && Platform.OS === 'web' && typeof window !== 'undefined') {

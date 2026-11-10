@@ -61,6 +61,13 @@ export default function SetPasswordPage() {
             try {
               sessionStorage.setItem('learnadoodle_needs_password_set', 'true');
             } catch (_) {}
+            // Persist activation state so interrupted password setup resumes correctly.
+            void supabase.auth.updateUser({
+              data: {
+                activation_pending_password: true,
+                password_setup_completed: false,
+              },
+            }).catch(() => {});
             const cleanUrl = window.location.origin + '/set-password';
             window.history.replaceState({}, document.title || '', cleanUrl);
           }
@@ -114,27 +121,36 @@ export default function SetPasswordPage() {
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+        data: {
+          password_setup_completed: true,
+          activation_pending_password: false,
+        },
+      });
       if (error) {
         setErrorMessage(error.message || 'Failed to set password.');
         return;
       }
-      // Supabase invalidates the session when password changes; sign in again to get a fresh token
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: userEmail,
-        password: newPassword,
-      });
-      if (signInErr) {
-        setErrorMessage(signInErr.message || 'Password set but sign-in failed. Please sign in manually.');
-        return;
+      // Keep the user authenticated — re-establish session if Supabase invalidated it.
+      // This is not a second conceptual login; it preserves continuity into onboarding.
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData?.session) {
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email: userEmail,
+          password: newPassword,
+        });
+        if (signInErr) {
+          setErrorMessage(signInErr.message || 'Password set but we could not keep you signed in. Please sign in once.');
+          return;
+        }
       }
-      setSuccessMessage('Password set! Redirecting you to your home page...');
+      setSuccessMessage('Password set! Continuing to your account…');
       try {
         sessionStorage.removeItem('learnadoodle_needs_password_set');
       } catch (_) {}
       const homeUrl = window.location.origin + '/home';
       window.history.replaceState({}, document.title || '', homeUrl);
-      // Defer one frame so the success message can paint; avoid multi-second wait before full navigation
       requestAnimationFrame(() => {
         window.location.href = homeUrl;
       });
@@ -175,8 +191,12 @@ export default function SetPasswordPage() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
       <View style={styles.card}>
-        <Text style={styles.title}>Thanks for confirming!</Text>
-        <Text style={styles.subtitle}>Finish setting up your password to create your account.</Text>
+        <Text style={styles.title}>Create your password</Text>
+        <Text style={styles.subtitle}>
+          {userEmail
+            ? `You're verified as ${userEmail}. Choose a password to finish activating your account — you'll stay signed in.`
+            : 'Choose a password to finish activating your account — you will stay signed in.'}
+        </Text>
 
         {errorMessage ? (
           <View style={styles.errorBox}>

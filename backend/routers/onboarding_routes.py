@@ -97,7 +97,7 @@ def validate_avatar_url(url: Optional[str]) -> Optional[str]:
     # These will be handled by the frontend's avatar source mapping
     known_avatar_keys = ['prof1', 'prof2', 'prof3', 'prof4', 'prof5', 'prof6', 'prof7', 'prof8', 'prof9', 'prof10']
     if url.lower() in known_avatar_keys:
-        return url
+        return url.lower()
     
     # Otherwise, it's not a valid URL
     return None
@@ -649,9 +649,8 @@ async def add_child(
         if body.avatar_url:
             insert_data["avatar"] = body.avatar_url  # Database uses 'avatar' (text)
         
-        if body.interests:
-            # Database stores as array or text - store as array if possible
-            insert_data["interests"] = body.interests
+        # Always persist interests (including empty list so clears stick on edit)
+        insert_data["interests"] = list(body.interests or [])
         
         if body.learning_styles:
             # Database uses 'learning_style' (singular, text) - take first value
