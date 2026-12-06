@@ -5637,19 +5637,25 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
                   {...(Platform.OS === 'web' && { cursor: 'pointer' })}
                 >
                   <Text style={styles.sidebarCardTitle}>Subscription</Text>
-                  <View style={styles.sidebarSubscriptionContent}>
-                    <View style={styles.sidebarSubscriptionInfo}>
-                      <Text style={styles.sidebarSubscriptionPlan}>
-                        {subscriptionSidebarProductLabel(subscriptionPlanKey)}
-                      </Text>
-                      <View style={styles.sidebarSubscriptionStatusRow}>
-                        <View style={styles.sidebarSubscriptionStatusChip}>
-                          <Text style={styles.sidebarSubscriptionStatusChipText}>Active</Text>
+                  {Platform.OS === 'web' ? (
+                    <View style={styles.sidebarSubscriptionContent}>
+                      <Text style={styles.sidebarSubscriptionPlan}>Coming soon</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.sidebarSubscriptionContent}>
+                      <View style={styles.sidebarSubscriptionInfo}>
+                        <Text style={styles.sidebarSubscriptionPlan}>
+                          {subscriptionSidebarProductLabel(subscriptionPlanKey)}
+                        </Text>
+                        <View style={styles.sidebarSubscriptionStatusRow}>
+                          <View style={styles.sidebarSubscriptionStatusChip}>
+                            <Text style={styles.sidebarSubscriptionStatusChipText}>Active</Text>
+                          </View>
+                          <Text style={styles.sidebarSubscriptionRenewal}>Renews Jan 2026</Text>
                         </View>
-                        <Text style={styles.sidebarSubscriptionRenewal}>Renews Jan 2026</Text>
                       </View>
                     </View>
-                  </View>
+                  )}
                 </TouchableOpacity>
               ) : null}
 

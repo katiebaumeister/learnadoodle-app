@@ -96,13 +96,24 @@ export default function SubscriptionScreen({
     setShowUsageLimitModal(true);
   };
 
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.root}>
+        <View style={styles.zoneTop}>
+          <Text style={styles.pageTitle}>Subscription</Text>
+        </View>
+        <View style={styles.comingSoon}>
+          <Text style={styles.comingSoonTitle}>Coming soon</Text>
+          <Text style={styles.comingSoonBody}>
+            Family plans and billing are in development. Stay tuned for updates!
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <View
-      style={[
-        styles.root,
-        Platform.OS === 'web' && ({ maxHeight: 'calc(100vh - 160px)' } as Record<string, string>),
-      ]}
-    >
+    <View style={styles.root}>
       <View style={styles.zoneTop}>
         <Text style={styles.pageTitle}>Subscription</Text>
         <Text style={styles.sectionHeading}>Choose your family plan</Text>
@@ -202,5 +213,28 @@ const styles = StyleSheet.create({
     gap: 0,
     paddingTop: 16,
     paddingBottom: 8,
+  },
+  comingSoon: {
+    paddingTop: 48,
+    paddingBottom: 24,
+    alignItems: 'flex-start',
+    maxWidth: 480,
+  },
+  comingSoonTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#0f172a',
+    marginBottom: 8,
+    ...(Platform.OS === 'web' && {
+      fontFamily: '"League Spartan", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    }),
+  },
+  comingSoonBody: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: '#64748b',
+    ...(Platform.OS === 'web' && {
+      fontFamily: '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    }),
   },
 });
