@@ -41,6 +41,7 @@ import {
   isScheduleFormConfigured,
   normalizeHm,
   resolveFamilyAcademicYearForRange,
+  serializeSubjectScheduleSettings,
   toLocalYmd,
   ymdToLocalDate,
 } from '../lib/subjectConfigureSchedule';
@@ -635,6 +636,16 @@ export default function AddSubjectModal({
       }
 
       const subjectData = buildSubjectPayload();
+      // Canonical schedule config shared with mobile (calendar materialization stays separate).
+      subjectData.schedule_settings = scheduleReady
+        ? serializeSubjectScheduleSettings({
+          weekdays: normalizedWeekdays,
+          startTime: normalizedStartTime,
+          durationMinutes: normalizedDuration,
+          startDate,
+          endDate,
+        })
+        : {};
 
       let newSubjects;
       let insertError;
@@ -659,6 +670,29 @@ export default function AddSubjectModal({
           .select();
         newSubjects = data;
         insertError = error;
+      }
+
+      if (insertError && /schedule_settings/i.test(String(insertError.message || ''))) {
+        // Transition safety if PostgREST schema cache is stale after migration.
+        const { schedule_settings: _ignored, ...withoutSchedule } = subjectData;
+        if (existingSubjectId) {
+          const retry = await supabase
+            .from('subject')
+            .update(withoutSchedule)
+            .eq('id', existingSubjectId)
+            .eq('family_id', familyId)
+            .select();
+          newSubjects = retry.data;
+          insertError = retry.error;
+        } else {
+          withoutSchedule.family_id = familyId;
+          const retry = await supabase
+            .from('subject')
+            .insert([withoutSchedule])
+            .select();
+          newSubjects = retry.data;
+          insertError = retry.error;
+        }
       }
 
       if (insertError) {

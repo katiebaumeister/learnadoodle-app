@@ -25,6 +25,10 @@ import {
   parseWorkSpec,
   resolveQuizAnswerRows,
 } from '../../lib/workEventHelpers';
+import {
+  normalizeStudentResponseType,
+  STUDENT_RESPONSE_NO_RESPONSE,
+} from '../../lib/studentResponseTypes';
 import { createFileMaterial } from '../../lib/services/materialsClient';
 import FormattedInstructionText from '../create/shared/FormattedInstructionText';
 import { LD, shellShadow, fontDisplay } from '../parent/parentModalTheme';
@@ -67,6 +71,8 @@ export default function WorkReviewModal({
     () => parseWorkSpec(linkedEvent?.work_spec, linkedEvent?.event_type || assignment?.event_type),
     [linkedEvent, assignment?.event_type]
   );
+  const responseType = normalizeStudentResponseType(workSpec?.student_response_type);
+  const isNoResponse = responseType === STUDENT_RESPONSE_NO_RESPONSE;
   const eventType = normalizeWorkEventType(linkedEvent?.event_type || assignment?.event_type);
   const statusLabel = getWorkStatusLabel(assignment);
   const instructions =
@@ -306,7 +312,13 @@ export default function WorkReviewModal({
                   })}
                 </Text>
               ) : (
-                <Text style={styles.bodyText}>Not submitted yet</Text>
+                <Text style={styles.bodyText}>
+                  {isNoResponse
+                    ? 'Awaiting completion — no digital submission is expected.'
+                    : responseType === 'attachment'
+                      ? 'No file submitted yet.'
+                      : 'Not submitted yet'}
+                </Text>
               )}
               {studentSubmissionText ? (
                 <Text style={[styles.bodyText, { marginTop: 8 }]}>{studentSubmissionText}</Text>
@@ -455,23 +467,27 @@ export default function WorkReviewModal({
                 <Text style={styles.sendBackText}>Return for changes</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity
-              style={[styles.actionButton, styles.approveButton]}
-              onPress={() => runReview('approve')}
-              disabled={submitting}
-              {...(Platform.OS === 'web' && { cursor: submitting ? 'default' : 'pointer' })}
-            >
-              <Check size={15} color="#15803D" />
-              <Text style={styles.approveText}>Mark complete</Text>
-            </TouchableOpacity>
+            {!isNoResponse ? (
+              <TouchableOpacity
+                style={[styles.actionButton, styles.approveButton]}
+                onPress={() => runReview('approve')}
+                disabled={submitting}
+                {...(Platform.OS === 'web' && { cursor: submitting ? 'default' : 'pointer' })}
+              >
+                <Check size={15} color="#15803D" />
+                <Text style={styles.approveText}>Mark complete</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               style={[styles.actionButton, modalButtonStyles.primaryButtonCompact]}
-              onPress={() => runReview('save')}
+              onPress={() => runReview(isNoResponse ? 'approve' : 'save')}
               disabled={submitting}
               {...(Platform.OS === 'web' && { cursor: submitting ? 'default' : 'pointer' })}
             >
-              <Save size={15} color="#FFFFFF" />
-              <Text style={modalButtonStyles.primaryButtonCompactText}>Save submission</Text>
+              {isNoResponse ? <Check size={15} color="#FFFFFF" /> : <Save size={15} color="#FFFFFF" />}
+              <Text style={modalButtonStyles.primaryButtonCompactText}>
+                {isNoResponse ? 'Mark complete' : 'Save review'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>

@@ -47,6 +47,7 @@ import {
   getSubjectTermDateRange,
   isScheduleFormConfigured,
   normalizeHm,
+  serializeSubjectScheduleSettings,
   ymdToLocalDate,
 } from '../../lib/subjectConfigureSchedule';
 import { findAcademicYearPlanForSubject } from '../../lib/subjectPlanSlotLines';
@@ -139,9 +140,16 @@ export default function EditSubjectSettingsModal({
   const datesCustomizedRef = useRef(false);
   const [resolvedPlanData, setResolvedPlanData] = useState(null);
   const [resolvedAcademicYearId, setResolvedAcademicYearId] = useState(null);
+  const [resolvedScheduleSettings, setResolvedScheduleSettings] = useState(null);
 
   const effectivePlanData = subjectPlanData ?? resolvedPlanData;
   const effectiveAcademicYearId = academicYearId ?? resolvedAcademicYearId;
+  const subjectForSchedule = useMemo(() => {
+    if (!subject) return subject;
+    const settings = resolvedScheduleSettings ?? subject.schedule_settings ?? null;
+    if (settings == null) return subject;
+    return { ...subject, schedule_settings: settings };
+  }, [subject, resolvedScheduleSettings]);
 
   const markScheduleTouched = useCallback(() => {
     scheduleTouchedRef.current = true;
@@ -197,6 +205,7 @@ export default function EditSubjectSettingsModal({
     scheduleTouchedRef.current = false;
     datesCustomizedRef.current = false;
     setRecentAttachmentMaterial(null);
+    setResolvedScheduleSettings(null);
     if (!visible) {
       setResolvedPlanData(null);
       setResolvedAcademicYearId(null);
@@ -265,6 +274,7 @@ export default function EditSubjectSettingsModal({
     if (!subject?.id) return '';
     const block = getSubjectPlanBlocksForSubject(effectivePlanData, subject.id)[0];
     return JSON.stringify({
+      settings: subjectForSchedule?.schedule_settings ?? null,
       weekdays: block?.weekdays ?? null,
       start: block?.start_time ?? null,
       end: block?.end_time ?? null,
@@ -272,7 +282,7 @@ export default function EditSubjectSettingsModal({
       scheduleEnd: block?.schedule_end_date ?? null,
       yearId: effectiveAcademicYearId ?? null,
     });
-  }, [subject?.id, effectivePlanData, effectiveAcademicYearId]);
+  }, [subject?.id, subjectForSchedule?.schedule_settings, effectivePlanData, effectiveAcademicYearId]);
 
   const applyScheduleFormState = useCallback((initialSchedule, yearLabel, termId, loadedPlannerSettings) => {
     datesCustomizedRef.current = !!initialSchedule.hasCustomScheduleDates;
@@ -404,11 +414,26 @@ export default function EditSubjectSettingsModal({
               .then(({ data }) => data?.grading_settings ?? null)
               .catch(() => null)
           : Promise.resolve(null));
+      const hasScheduleSettingsProp =
+        subject.schedule_settings != null && typeof subject.schedule_settings === 'object';
+      const scheduleSettingsPromise = hasScheduleSettingsProp
+        ? Promise.resolve(subject.schedule_settings)
+        : (familyId && subject.id
+          ? supabase
+              .from('subject')
+              .select('schedule_settings')
+              .eq('id', subject.id)
+              .eq('family_id', familyId)
+              .maybeSingle()
+              .then(({ data }) => data?.schedule_settings ?? null)
+              .catch(() => null)
+          : Promise.resolve(null));
 
-      const [settings, attachmentIds, gradingRaw] = await Promise.all([
+      const [settings, attachmentIds, gradingRaw, scheduleSettingsRaw] = await Promise.all([
         settingsPromise,
         attachmentsPromise,
         gradingPromise,
+        scheduleSettingsPromise,
       ]);
       if (cancelled) return;
 
@@ -417,6 +442,10 @@ export default function EditSubjectSettingsModal({
       setPlannerSettings(settings);
       setSyllabusMaterialId(attachmentIds?.syllabusMaterialId ?? null);
       setLessonPlanMaterialId(attachmentIds?.lessonPlanMaterialId ?? null);
+      if (scheduleSettingsRaw && typeof scheduleSettingsRaw === 'object') {
+        setResolvedScheduleSettings(scheduleSettingsRaw);
+        scheduleHydratedKeyRef.current = null;
+      }
       detailsHydratedForRef.current = subject.id;
     };
 
@@ -426,8 +455,8 @@ export default function EditSubjectSettingsModal({
 
   useEffect(() => {
     if (!visible || !subject) return;
-    // Schedule comes from plan blocks (props/cache). Do not wait on details /
-    // attachment fetches. Paint immediately; rehydrate when plan data arrives.
+    // Prefer subject.schedule_settings; fall back to plan blocks. Paint immediately;
+    // rehydrate when plan/settings arrive for legacy rows without schedule_settings.
     if (scheduleTouchedRef.current) return;
 
     const yearLabel = subject.school_year || schoolYear || getDefaultSchoolYear();
@@ -438,7 +467,7 @@ export default function EditSubjectSettingsModal({
     if (scheduleHydratedKeyRef.current === hydrateKey) return;
 
     const initialSchedule = buildInitialScheduleForm({
-      subject,
+      subject: subjectForSchedule,
       planData: effectivePlanData,
       academicYearId: effectiveAcademicYearId,
       plannerSettings,
@@ -454,6 +483,7 @@ export default function EditSubjectSettingsModal({
   }, [
     visible,
     subject,
+    subjectForSchedule,
     schedulePlanKey,
     effectivePlanData,
     effectiveAcademicYearId,
@@ -612,18 +642,41 @@ export default function EditSubjectSettingsModal({
     setValidationBanner('');
     try {
       const childIdString = selectedChildIds.join(';');
-      const { data, error } = await supabase
-        .from('subject')
-        .update({
-          name: subjectName.trim(),
-          child_id: childIdString,
-          grade: grade || null,
-          school_year: schoolYear || getDefaultSchoolYear(),
-          school_term: schoolTerm || getDefaultSchoolTerm(),
+      const scheduleSettingsPayload = scheduleReady
+        ? serializeSubjectScheduleSettings({
+          weekdays: normalizedWeekdays,
+          startTime: normalizeHm(startTime || DEFAULT_SCHEDULE_TIME, DEFAULT_SCHEDULE_TIME),
+          durationMinutes: Number(durationMinutes) || Number(DEFAULT_SCHEDULE_DURATION),
+          startDate,
+          endDate,
         })
+        : {};
+      let updatePayload = {
+        name: subjectName.trim(),
+        child_id: childIdString,
+        grade: grade || null,
+        school_year: schoolYear || getDefaultSchoolYear(),
+        school_term: schoolTerm || getDefaultSchoolTerm(),
+        schedule_settings: scheduleSettingsPayload,
+      };
+      let { data, error } = await supabase
+        .from('subject')
+        .update(updatePayload)
         .eq('id', subject.id)
         .eq('family_id', familyId)
         .select();
+
+      // Transition safety if PostgREST schema cache is stale after migration.
+      if (error && /schedule_settings/i.test(String(error.message || ''))) {
+        const { schedule_settings: _ignored, ...withoutSchedule } = updatePayload;
+        updatePayload = withoutSchedule;
+        ({ data, error } = await supabase
+          .from('subject')
+          .update(updatePayload)
+          .eq('id', subject.id)
+          .eq('family_id', familyId)
+          .select());
+      }
 
       if (error) throw error;
       if (!data?.[0]?.id) {

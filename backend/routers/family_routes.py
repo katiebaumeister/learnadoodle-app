@@ -115,6 +115,8 @@ class FamilyMembersOut(BaseModel):
     onboarding_is_valid: Optional[bool] = None  # derived: default_planning_mode + has_children (subjects optional)
     default_planning_mode: Optional[str] = None  # HOMESCHOOL_COMPLIANCE | AFTERSCHOOL_GOALS | NONE
     children: List[ChildOut] = Field(default_factory=list)
+    # False when the children query failed and children was left empty. None on older responses.
+    children_loaded: Optional[bool] = None
     members: List[MemberOut] = Field(default_factory=list)
     # True when the signed-in user is a child/student who joined via an accepted parent invite (RLS-safe for clients)
     child_linked_via_accepted_invite: Optional[bool] = None
@@ -1027,6 +1029,7 @@ async def get_family_members(
         supabase = get_admin_client()
         family_name = None
         children = []
+        children_loaded = False
         members = []
 
         # Get family row (name, onboarding_completed, default_planning_mode)
@@ -1077,8 +1080,10 @@ async def get_family_members(
                     avatar=avatar_key,
                     avatar_url=avatar_key,
                 ))
+            children_loaded = True
         except Exception as e:
             log_event("family.get_members.children_table_error", user_id=user["id"], error=str(e))
+            children_loaded = False
 
         # Derived onboarding validity (avoids stale onboarding_completed)
         has_children = len(children) > 0
@@ -1256,6 +1261,7 @@ async def get_family_members(
             onboarding_is_valid=onboarding_is_valid,
             default_planning_mode=default_planning_mode,
             children=children,
+            children_loaded=children_loaded,
             members=members,
             child_linked_via_accepted_invite=child_linked_via_accepted_invite,
             child_invite_summaries=invite_summaries,
@@ -1276,6 +1282,7 @@ async def get_family_members(
             onboarding_is_valid=None,
             default_planning_mode=None,
             children=[],
+            children_loaded=False,
             members=[],
             child_linked_via_accepted_invite=None,
             child_invite_summaries={},

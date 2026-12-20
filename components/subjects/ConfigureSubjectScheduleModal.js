@@ -9,7 +9,9 @@ import {
   APPLY_SCOPE_FULL_YEAR,
   buildInitialScheduleForm,
   applySubjectScheduleToCalendar,
+  serializeSubjectScheduleSettings,
 } from '../../lib/subjectConfigureSchedule';
+import { supabase } from '../../lib/supabase';
 
 export default function ConfigureSubjectScheduleModal({
   visible,
@@ -77,9 +79,24 @@ export default function ConfigureSubjectScheduleModal({
     if (!validate()) return;
     setSubmitting(true);
     try {
+      const scheduleSettings = serializeSubjectScheduleSettings({
+        weekdays,
+        startTime,
+        durationMinutes: Number(durationMinutes),
+        startDate,
+        endDate,
+      });
+      if (subject?.id && familyId) {
+        const { error: settingsError } = await supabase
+          .from('subject')
+          .update({ schedule_settings: scheduleSettings })
+          .eq('id', subject.id)
+          .eq('family_id', familyId);
+        if (settingsError) throw settingsError;
+      }
       const result = await applySubjectScheduleToCalendar({
         familyId,
-        subject,
+        subject: { ...subject, schedule_settings: scheduleSettings },
         assignedChildIds,
         allChildIds,
         weekdays,

@@ -103,9 +103,12 @@ class RepaceInput(BaseModel):
 
 class GenerateCurriculumDraftRequest(BaseModel):
     """Request for AI-generated curriculum draft. Generation only; no scheduling."""
-    subject_id: str = Field(..., description="Subject ID")
+    subject_id: Optional[str] = Field(
+        None,
+        description="Subject ID; optional for standalone topic-first unit studies",
+    )
     family_id: str = Field(..., description="Family ID")
-    subject_name: str = Field(..., description="Subject name for prompt and subject_tags")
+    subject_name: str = Field(..., description="Subject or topic name for prompt and subject_tags")
     child_ids: Optional[List[str]] = Field(None, description="Optional learner child IDs")
     learner_stage: Optional[str] = Field(None, description="e.g. K-2, 3-5, 6-8, 9-12")
     age_range: Optional[Dict[str, int]] = Field(None, description="Optional min/max age")
@@ -127,6 +130,86 @@ class GenerateCurriculumDraftRequest(BaseModel):
     include_materials: bool = True
     include_pacing: bool = True
     special_instructions: Optional[str] = None
+    unit_study: bool = False
+    topic: Optional[str] = Field(
+        None,
+        description="Parent topic for a unit study. Optional when a subject or child is selected.",
+    )
+
+
+class DraftLessonSegment(BaseModel):
+    """Timed teaching segment within a single lesson plan."""
+    id: str
+    title: str
+    duration_minutes: int = Field(..., ge=1, le=180)
+    content: Optional[str] = None
+    teacher_instructions: Optional[str] = None
+    materials: Optional[List[str]] = None
+    example_questions: Optional[List[str]] = None
+    differentiation: Optional[str] = None
+    origin: Optional[Literal["source", "profile", "ai"]] = "ai"
+
+
+class DraftPersonalizationFactor(BaseModel):
+    """Transparent record of a saved profile detail that influenced the draft."""
+    key: str
+    label: str
+    child_id: Optional[str] = None
+    child_name: Optional[str] = None
+    detail: Optional[str] = None
+
+
+class DraftTeachingSuggestion(BaseModel):
+    """Optional enrichment that is clearly separate from core lesson content."""
+    id: str
+    title: str
+    content: str
+    based_on: Optional[str] = None
+    optional: bool = True
+
+
+class DraftUnitStudySharedPhase(BaseModel):
+    """Shared warm-up / instruction / discussion phase inside a multi-child session."""
+    id: str
+    title: str
+    content: Optional[str] = None
+    teacher_instructions: Optional[str] = None
+    duration_minutes: Optional[int] = Field(None, ge=1, le=180)
+    materials: Optional[List[str]] = None
+    example_questions: Optional[List[str]] = None
+
+
+class DraftUnitStudyChildActivity(BaseModel):
+    """Per-child activity within a shared Unit Study learning session."""
+    id: Optional[str] = None
+    child_id: str
+    child_name: Optional[str] = None
+    title: str
+    objective: Optional[str] = None
+    instructions: Optional[str] = None
+    materials: Optional[List[str]] = None
+    assessment: Optional[str] = None
+    expected_outcome: Optional[str] = None
+    minutes_est: Optional[int] = Field(None, ge=1, le=180)
+    difficulty: Optional[str] = None
+    independence: Optional[Literal["parent_led", "guided", "independent"]] = None
+    role: Optional[str] = None
+    example_questions: Optional[List[str]] = None
+
+
+class DraftUnitStudySessionPlan(BaseModel):
+    """How multiple children share one learning period without duplicating calendar events."""
+    differentiation_mode: Literal[
+        "shared",
+        "same_concept_different_complexity",
+        "concurrent_personalized",
+        "collaborative_roles",
+        "mixed",
+    ] = "shared"
+    differentiation_rationale: Optional[str] = None
+    shared_phases: Optional[List[DraftUnitStudySharedPhase]] = None
+    child_activities: Optional[List[DraftUnitStudyChildActivity]] = None
+    parent_facilitation_note: Optional[str] = None
 
 
 class DraftLesson(BaseModel):
@@ -142,6 +225,9 @@ class DraftLesson(BaseModel):
     assessment_idea: Optional[str] = None
     pacing_suggestion: Optional[str] = None
     difficulty: Optional[str] = "standard"
+    segments: Optional[List[DraftLessonSegment]] = None
+    teaching_suggestions: Optional[List[DraftTeachingSuggestion]] = None
+    session_plan: Optional[DraftUnitStudySessionPlan] = None
 
 
 class DraftUnit(BaseModel):
@@ -156,7 +242,7 @@ class DraftUnit(BaseModel):
 
 class DraftCurriculum(BaseModel):
     """Draft curriculum returned from generate-draft and sent to commit-generated-draft."""
-    subject_id: str
+    subject_id: Optional[str] = None
     family_id: str
     source_mode: Literal["ai_generate"] = "ai_generate"
     course_title: Optional[str] = None
@@ -164,6 +250,7 @@ class DraftCurriculum(BaseModel):
     estimated_total_minutes: Optional[int] = None
     units: List[DraftUnit]
     warnings: Optional[List[str]] = None
+    personalization_used: Optional[List[DraftPersonalizationFactor]] = None
 
 
 class CommitGeneratedCurriculumRequest(BaseModel):
@@ -764,6 +851,23 @@ async def get_subject_curriculum_events_structure(
                 unit_rows = units_res_by_meta.data or []
             except Exception:
                 unit_rows = []
+            try:
+                units_res_by_ids = (
+                    supabase.table("curriculum_units")
+                    .select("id, title, source_type, created_at")
+                    .eq("family_id", family_id)
+                    .contains("metadata", {"subject_ids": [str(subject_id)]})
+                    .order("created_at", desc=False)
+                    .execute()
+                )
+                seen_unit_ids = {str(row.get("id")) for row in unit_rows if row.get("id")}
+                for row in units_res_by_ids.data or []:
+                    uid = str(row.get("id") or "")
+                    if uid and uid not in seen_unit_ids:
+                        unit_rows.append(row)
+                        seen_unit_ids.add(uid)
+            except Exception:
+                pass
             if unit_rows:
                 unit_ids = [u.get("id") for u in unit_rows if u.get("id")]
                 lessons_by_unit: Dict[str, List[Dict[str, Any]]] = {str(uid): [] for uid in unit_ids}
@@ -1159,6 +1263,25 @@ async def build_curriculum(
         raise HTTPException(status_code=500, detail=f"Error building curriculum: {str(e)}")
 
 
+UNIT_STUDY_SUBJECT_SENTINEL = "00000000-0000-4000-8000-000000000001"
+
+
+def _reject_unit_study_without_context(body: GenerateCurriculumDraftRequest) -> None:
+    """Unit Study generation needs a subject, a child, or a topic. A date range is not enough."""
+    if not body.unit_study:
+        return
+    topic = (body.topic or "").strip()
+    subject_id = (body.subject_id or "").strip()
+    has_subject = bool(subject_id) and subject_id != UNIT_STUDY_SUBJECT_SENTINEL
+    has_children = any(str(child_id or "").strip() for child_id in (body.child_ids or []))
+    if topic or has_subject or has_children:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Choose a subject, a child, or a topic. A date range alone is not enough.",
+    )
+
+
 # --- Generate Curriculum from scratch (draft only; no scheduling) ---
 
 @router.post("/generate-draft", response_model=DraftCurriculum)
@@ -1175,10 +1298,11 @@ async def generate_curriculum_draft_endpoint(
         family_id = get_family_id_for_user(user["id"])
         if not family_id or family_id != body.family_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family ID mismatch")
+        _reject_unit_study_without_context(body)
         assert_family_ai_allowed(body.family_id, "curriculumImportStructuring")
         from services.curriculum_generation_service import generate_curriculum_draft as do_generate
         draft = await do_generate(
-            subject_id=body.subject_id,
+            subject_id=(body.subject_id or None),
             family_id=body.family_id,
             subject_name=body.subject_name,
             generation_scope=body.generation_scope,
@@ -1234,6 +1358,7 @@ async def generate_curriculum_draft_stream_endpoint(
     family_id = get_family_id_for_user(user["id"])
     if not family_id or family_id != body.family_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family ID mismatch")
+    _reject_unit_study_without_context(body)
     assert_family_ai_allowed(body.family_id, "curriculumImportStructuring")
 
     from services.curriculum_generation_service import (
@@ -1243,7 +1368,7 @@ async def generate_curriculum_draft_stream_endpoint(
     async def ndjson_gen():
         try:
             async for chunk in do_stream_generate(
-                subject_id=body.subject_id,
+                subject_id=(body.subject_id or None),
                 family_id=body.family_id,
                 subject_name=body.subject_name,
                 generation_scope=body.generation_scope,

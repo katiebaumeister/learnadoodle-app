@@ -24,6 +24,10 @@ import {
   parseWorkSpec,
   resolveQuizAnswerRows,
 } from '../../lib/workEventHelpers';
+import {
+  normalizeStudentResponseType,
+  STUDENT_RESPONSE_NO_RESPONSE,
+} from '../../lib/studentResponseTypes';
 import { createFileMaterial } from '../../lib/services/materialsClient';
 import { fetchAssignmentsForEvent } from '../../lib/create/assignmentEditHelpers';
 import CreateModalShell from './shared/CreateModalShell';
@@ -121,6 +125,8 @@ export default function AssignmentSubmissionsModal({
     () => parseWorkSpec(linkedEventRow?.work_spec, linkedEventRow?.event_type || 'Assignment'),
     [linkedEventRow],
   );
+  const responseType = normalizeStudentResponseType(workSpec?.student_response_type);
+  const isNoResponse = responseType === STUDENT_RESPONSE_NO_RESPONSE;
   const eventType = normalizeWorkEventType(linkedEventRow?.event_type || 'Assignment');
   const statusLabel = getWorkStatusLabel(activeAssignment);
   const instructions = String(workSpec?.instructions || linkedEventRow?.description || '').trim()
@@ -323,6 +329,7 @@ export default function AssignmentSubmissionsModal({
             onSaveSubmission={() => runReview('save')}
             submitting={submitting}
             showReturnForChanges={showReturnForChanges}
+            responseType={responseType}
           />
         )}
       >
@@ -367,7 +374,13 @@ export default function AssignmentSubmissionsModal({
                         })}
                       </Text>
                     ) : (
-                      <Text style={submissionStyles.bodyText}>Not submitted yet</Text>
+                      <Text style={submissionStyles.bodyText}>
+                        {isNoResponse
+                          ? 'Awaiting completion — no digital submission is expected.'
+                          : responseType === 'attachment'
+                            ? 'No file submitted yet.'
+                            : 'Not submitted yet'}
+                      </Text>
                     )}
                     {studentSubmissionText ? (
                       <Text style={[submissionStyles.bodyText, { marginTop: 8 }]}>

@@ -2202,7 +2202,7 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
             try {
               const { data: fullSubjectsData } = await supabase
                 .from('subject')
-                .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, created_at, updated_at, default_constraint_mode, default_target_days, default_target_hours')
+                .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, schedule_settings, created_at, updated_at, default_constraint_mode, default_target_days, default_target_hours')
                 .eq('family_id', resolvedFamilyId)
                 .order('name');
               setFullSubjects(fullSubjectsData || []);
@@ -2494,7 +2494,7 @@ export default function WebLayout({ navigation, routeParams, session: propSessio
         setSubjects(subjectsData || []);
         const { data: fullSubjectsData } = await supabase
           .from('subject')
-          .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, created_at, updated_at, default_constraint_mode, default_target_days, default_target_hours')
+          .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, schedule_settings, created_at, updated_at, default_constraint_mode, default_target_days, default_target_hours')
           .eq('family_id', familyId)
           .order('name');
         setFullSubjects(fullSubjectsData || []);

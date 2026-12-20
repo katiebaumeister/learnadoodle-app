@@ -11,7 +11,14 @@ export default function AssignmentSubmissionsFooter({
   onSaveSubmission,
   submitting = false,
   showReturnForChanges = false,
+  /** no_response | attachment | structured_qa */
+  responseType = 'no_response',
 }) {
+  const isNoResponse = responseType === 'no_response' || responseType === 'none';
+  const primaryLabel = isNoResponse ? 'Mark complete' : 'Save review';
+  const primaryAction = isNoResponse ? onMarkComplete : onSaveSubmission;
+  const primaryA11y = isNoResponse ? 'Mark complete' : 'Save review';
+
   return (
     <View style={styles.row}>
       <TouchableOpacity
@@ -62,25 +69,27 @@ export default function AssignmentSubmissionsFooter({
           </TouchableOpacity>
         ) : null}
 
-        <TouchableOpacity
-          onPress={onMarkComplete}
-          disabled={submitting}
-          style={[
-            styles.actionButton,
-            modalButtonStyles.secondaryButton,
-            submitting && modalButtonStyles.buttonDisabled,
-          ]}
-          activeOpacity={0.9}
-          accessibilityRole="button"
-          accessibilityLabel="Mark complete"
-          {...(Platform.OS === 'web' && { cursor: submitting ? 'not-allowed' : 'pointer' })}
-        >
-          <Check size={16} color={MODAL_ACCENT_TEXT} />
-          <Text style={modalButtonStyles.secondaryButtonText}>Mark complete</Text>
-        </TouchableOpacity>
+        {!isNoResponse ? (
+          <TouchableOpacity
+            onPress={onMarkComplete}
+            disabled={submitting}
+            style={[
+              styles.actionButton,
+              modalButtonStyles.secondaryButton,
+              submitting && modalButtonStyles.buttonDisabled,
+            ]}
+            activeOpacity={0.9}
+            accessibilityRole="button"
+            accessibilityLabel="Mark complete"
+            {...(Platform.OS === 'web' && { cursor: submitting ? 'not-allowed' : 'pointer' })}
+          >
+            <Check size={16} color={MODAL_ACCENT_TEXT} />
+            <Text style={modalButtonStyles.secondaryButtonText}>Mark complete</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <TouchableOpacity
-          onPress={onSaveSubmission}
+          onPress={primaryAction}
           disabled={submitting}
           style={[
             styles.actionButton,
@@ -89,11 +98,11 @@ export default function AssignmentSubmissionsFooter({
           ]}
           activeOpacity={0.9}
           accessibilityRole="button"
-          accessibilityLabel="Save submission"
+          accessibilityLabel={primaryA11y}
           {...(Platform.OS === 'web' && { cursor: submitting ? 'not-allowed' : 'pointer' })}
         >
-          <Save size={16} color="#FFFFFF" />
-          <Text style={modalButtonStyles.primaryButtonText}>Save submission</Text>
+          {isNoResponse ? <Check size={16} color="#FFFFFF" /> : <Save size={16} color="#FFFFFF" />}
+          <Text style={modalButtonStyles.primaryButtonText}>{primaryLabel}</Text>
         </TouchableOpacity>
       </View>
     </View>

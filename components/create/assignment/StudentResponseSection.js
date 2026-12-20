@@ -23,9 +23,13 @@ export default function StudentResponseSection({ workSpec, onChange, error = nul
         error={error}
       />
 
-      {responseType === 'attachment' ? (
-        <Text style={styles.hint}>Students upload a file as their submission.</Text>
-      ) : null}
+      <Text style={styles.hint}>
+        {responseType === 'attachment'
+          ? 'The student uploads a photo or file of their completed work.'
+          : responseType === 'structured_qa'
+            ? 'The student answers discrete text or multiple-choice questions in the app.'
+            : 'The student completes the activity offline. You mark it complete afterward.'}
+      </Text>
 
       {responseType === 'structured_qa' ? (
         <View style={styles.panel}>

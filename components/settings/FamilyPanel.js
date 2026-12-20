@@ -1321,7 +1321,7 @@ export default function FamilyPanel({ user, family: propFamily = null, familyId:
     try {
       const { data, error } = await supabase
         .from('subject')
-        .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, created_at, updated_at')
+        .select('id, name, child_id, grade, notes, school_year, school_term, grading_settings, schedule_settings, created_at, updated_at')
         .eq('family_id', familyId)
         .order('name');
       

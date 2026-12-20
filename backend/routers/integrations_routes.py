@@ -43,6 +43,22 @@ class YouTubeQuotaOut(BaseModel):
     reset_time: Optional[str] = None  # When quota resets (typically midnight)
 
 
+class YouTubeSearchHit(BaseModel):
+    video_id: str
+    title: str
+    channel_title: Optional[str] = None
+    url: str
+    thumbnail_url: Optional[str] = None
+    description: Optional[str] = None
+    duration_seconds: Optional[int] = None
+
+
+class YouTubeSearchOut(BaseModel):
+    query: str
+    results: List[YouTubeSearchHit] = []
+    search_url: str
+
+
 class IntegrationStatusOut(BaseModel):
     provider: str
     connected: bool
@@ -243,6 +259,134 @@ async def get_integration_status(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch integration status: {str(e)}"
         )
+
+
+@router.get("/youtube/search", response_model=YouTubeSearchOut)
+async def search_youtube_videos(
+    q: str = Query(..., min_length=2, max_length=200, description="Search query"),
+    max_results: int = Query(5, ge=1, le=10),
+    user: dict = Depends(get_current_user),
+    __: None = Depends(rate_limiter),
+):
+    """
+    Search YouTube for educational videos suitable as lesson materials.
+    Falls back to a YouTube search URL when the Data API key is unavailable.
+    """
+    import urllib.parse
+
+    query = " ".join(str(q or "").split()).strip()
+    if not query:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query is required")
+
+    search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(query)}"
+
+    family_id = get_family_id_for_user(user["id"])
+    if not family_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+
+    if not YOUTUBE_API_KEY:
+        log_event("integrations.youtube.search.no_key", user_id=user["id"], query=query[:80])
+        return YouTubeSearchOut(query=query, results=[], search_url=search_url)
+
+    try:
+        resp = requests.get(
+            f"{YOUTUBE_API_BASE}/search",
+            params={
+                "part": "snippet",
+                "type": "video",
+                "maxResults": max_results,
+                "q": query,
+                "safeSearch": "strict",
+                "videoEmbeddable": "true",
+                "relevanceLanguage": "en",
+                "key": YOUTUBE_API_KEY,
+            },
+            timeout=20,
+        )
+        resp.raise_for_status()
+        data = resp.json() or {}
+        results: List[YouTubeSearchHit] = []
+        video_ids: List[str] = []
+        for item in data.get("items") or []:
+            video_id = str(((item or {}).get("id") or {}).get("videoId") or "").strip()
+            snippet = (item or {}).get("snippet") or {}
+            if not video_id:
+                continue
+            video_ids.append(video_id)
+            thumbs = snippet.get("thumbnails") or {}
+            thumb = (
+                (thumbs.get("high") or {}).get("url")
+                or (thumbs.get("medium") or {}).get("url")
+                or (thumbs.get("default") or {}).get("url")
+            )
+            results.append(
+                YouTubeSearchHit(
+                    video_id=video_id,
+                    title=str(snippet.get("title") or "YouTube video").strip() or "YouTube video",
+                    channel_title=str(snippet.get("channelTitle") or "").strip() or None,
+                    url=f"https://www.youtube.com/watch?v={video_id}",
+                    thumbnail_url=str(thumb).strip() if thumb else None,
+                    description=str(snippet.get("description") or "").strip() or None,
+                )
+            )
+
+        # Enrich with durations so lesson steps aren't paired with overlong videos.
+        duration_by_id: Dict[str, int] = {}
+        if video_ids:
+            try:
+                import re
+                details = requests.get(
+                    f"{YOUTUBE_API_BASE}/videos",
+                    params={
+                        "part": "contentDetails",
+                        "id": ",".join(video_ids[:10]),
+                        "key": YOUTUBE_API_KEY,
+                    },
+                    timeout=20,
+                )
+                details.raise_for_status()
+                for item in (details.json() or {}).get("items") or []:
+                    vid = str((item or {}).get("id") or "").strip()
+                    iso = str(((item or {}).get("contentDetails") or {}).get("duration") or "")
+                    if not vid or not iso:
+                        continue
+                    match = re.match(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", iso)
+                    if not match:
+                        continue
+                    hours = int(match.group(1) or 0)
+                    minutes = int(match.group(2) or 0)
+                    seconds = int(match.group(3) or 0)
+                    duration_by_id[vid] = hours * 3600 + minutes * 60 + seconds
+            except Exception as enrich_error:
+                log_event(
+                    "integrations.youtube.search.duration_enrich_failed",
+                    user_id=user["id"],
+                    error=str(enrich_error),
+                )
+
+        if duration_by_id:
+            enriched: List[YouTubeSearchHit] = []
+            for hit in results:
+                enriched.append(
+                    hit.model_copy(update={"duration_seconds": duration_by_id.get(hit.video_id)})
+                    if hasattr(hit, "model_copy")
+                    else hit.copy(update={"duration_seconds": duration_by_id.get(hit.video_id)})
+                )
+            results = enriched
+
+        log_event(
+            "integrations.youtube.search.ok",
+            user_id=user["id"],
+            query=query[:80],
+            result_count=len(results),
+        )
+        return YouTubeSearchOut(query=query, results=results, search_url=search_url)
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_event("integrations.youtube.search.error", user_id=user["id"], error=str(e), query=query[:80])
+        # Soft-fail so lesson generation can still attach a searchable reference.
+        return YouTubeSearchOut(query=query, results=[], search_url=search_url)
 
 
 @router.get("/youtube/quota", response_model=YouTubeQuotaOut)
