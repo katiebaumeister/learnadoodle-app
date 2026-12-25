@@ -7269,7 +7269,10 @@ async def apply_to_calendar(
             """
             Remove previously generated class-day rows for the same year/range before re-insert.
             Includes canonical and legacy class-day-like event_type variants.
+            Completed, annotated, graded, or curriculum-linked rows are preserved.
             """
+            from services.block_regenerator import event_must_be_preserved
+
             legacy_class_day_event_types = [
                 "ClassDay",
                 "Class Day",
@@ -7277,14 +7280,30 @@ async def apply_to_calendar(
                 "Scheduled Class Day",
             ]
             for event_type in legacy_class_day_event_types:
-                (
+                existing = (
                     supabase.table("events")
-                    .delete()
+                    .select(
+                        "id, status, notes, lesson, grade, description, curriculum_lesson_id, generated_by"
+                    )
                     .eq("academic_year_id", academic_year_id)
                     .eq("generated_by", "plan_year")
                     .eq("event_type", event_type)
                     .eq("counts_toward_plan", True)
                     .gte("start_ts", f"{delete_from_iso}T00:00:00+00:00")
+                    .execute()
+                )
+                delete_ids = [
+                    str(row.get("id"))
+                    for row in (existing.data or [])
+                    if row.get("id") and not event_must_be_preserved(row)
+                ]
+                if not delete_ids:
+                    continue
+                (
+                    supabase.table("events")
+                    .delete()
+                    .in_("id", delete_ids)
+                    .eq("academic_year_id", academic_year_id)
                     .execute()
                 )
 

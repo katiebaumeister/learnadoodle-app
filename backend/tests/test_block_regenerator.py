@@ -16,7 +16,7 @@ backend_dir = Path(__file__).parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from services.block_regenerator import regenerate_block
+from services.block_regenerator import event_must_be_preserved, regenerate_block
 
 
 class TestBlockRegeneratorInvariants(unittest.TestCase):
@@ -61,7 +61,7 @@ class TestBlockRegeneratorInvariants(unittest.TestCase):
         existing = [
             {"id": "placeholder-1", "start_ts": "2025-09-01T09:00:00+00:00", "end_ts": "2025-09-01T10:00:00+00:00", "child_id": "child1", "subject_id": "sub1", "title": "Math — Lesson"},
         ]
-        supabase.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.eq.return_value.is_.return_value.execute.return_value.data = existing
+        supabase.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.eq.return_value.execute.return_value.data = existing
         supabase.table.return_value.update.return_value.eq.return_value.eq.return_value.execute.return_value = None
         supabase.table.return_value.insert.return_value.execute.return_value.data = [{}]
 
@@ -96,6 +96,16 @@ class TestBlockRegeneratorInvariants(unittest.TestCase):
         # insert should be called once (for child2 on that date)
         self.assertGreaterEqual(result["inserted"], 0)
         self.assertGreaterEqual(result["updated"], 0)
+
+    def test_completed_and_annotated_events_are_preserved(self):
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "status": "completed"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "status": "done"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "notes": "Worked slowly"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "lesson": "Fractions"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "curriculum_lesson_id": "lesson-1"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "plan_year", "grade": "A"}))
+        self.assertTrue(event_must_be_preserved({"generated_by": "manual", "status": "scheduled"}))
+        self.assertFalse(event_must_be_preserved({"generated_by": "plan_year", "status": "scheduled"}))
 
 
 if __name__ == "__main__":

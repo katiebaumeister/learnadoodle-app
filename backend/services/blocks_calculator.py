@@ -68,18 +68,10 @@ def block_regen_window(
     plan_end: date,
     block: Dict[str, Any],
 ) -> Tuple[date, date]:
-    """Widen per-block regeneration bounds to include optional schedule_start/end dates."""
+    """Widen the regeneration end to a later subject term. Keep the requested start so apply_from_date stays in force."""
     regen_start = plan_start
     regen_end = plan_end
-    raw_start = block.get("schedule_start_date")
     raw_end = block.get("schedule_end_date")
-    if raw_start:
-        try:
-            block_start = date.fromisoformat(str(raw_start)[:10])
-            if block_start < regen_start:
-                regen_start = block_start
-        except ValueError:
-            pass
     if raw_end:
         try:
             block_end = date.fromisoformat(str(raw_end)[:10])

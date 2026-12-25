@@ -5,6 +5,19 @@ from datetime import date
 from services.blocks_calculator import get_block_occurrence_dates, block_regen_window
 
 
+def test_block_regen_window_keeps_apply_from_start():
+    plan_start = date(2026, 12, 24)
+    plan_end = date(2027, 7, 31)
+    block = {
+        "weekdays": [1, 2, 3, 4],
+        "schedule_start_date": "2026-08-01",
+        "schedule_end_date": "2027-07-31",
+    }
+    regen_start, regen_end = block_regen_window(plan_start, plan_end, block)
+    assert regen_start == date(2026, 12, 24)
+    assert regen_end == date(2027, 7, 31)
+
+
 def test_block_regen_window_extends_past_plan_end():
     plan_start = date(2026, 1, 1)
     plan_end = date(2026, 5, 1)

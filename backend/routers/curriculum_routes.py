@@ -3644,5 +3644,161 @@ async def commit_curriculum(
         raise HTTPException(status_code=500, detail=f"Error committing curriculum: {error_str}")
 
 
+class ArtifactProposalRequest(BaseModel):
+    family_id: str = Field(..., description="Family ID")
+    schema_version: int = Field(1, description="Proposal schema version")
+    prompt_version: int = Field(1, description="Proposal prompt version")
+    eligible_types: List[str] = Field(default_factory=list, description="Application-advertised artifact types")
+    context: Dict[str, Any] = Field(default_factory=dict, description="Bounded proposal context")
+
+
+@router.post("/propose-artifact")
+async def propose_artifact_endpoint(
+    body: ArtifactProposalRequest,
+    user: dict = Depends(get_current_user),
+    _: None = Depends(ai_user_rate_limiter),
+):
+    """
+    Propose configuration for a supported interactive experience.
+    Does not persist records, create events, or generate a full lesson plan.
+    """
+    try:
+        family_id = get_family_id_for_user(user["id"])
+        if not family_id or family_id != body.family_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family ID mismatch")
+        assert_family_ai_allowed(body.family_id, "curriculumImportStructuring")
+        from services.artifact_proposal_service import generate_artifact_proposal
+        proposal = await generate_artifact_proposal(
+            family_id=body.family_id,
+            context=body.context or {},
+            eligible_types=body.eligible_types or [],
+            prompt_version=body.prompt_version,
+            schema_version=body.schema_version,
+        )
+        log_event(
+            "curriculum.propose_artifact.ok",
+            family_id=body.family_id,
+            proposal_type=proposal.get("type"),
+            eligible_types=body.eligible_types,
+            user_id=user["id"],
+        )
+        record_ai_usage(
+            body.family_id,
+            "curriculumImportStructuring",
+            metadata={"route": "curriculum/propose-artifact", "proposal_type": proposal.get("type")},
+        )
+        return {"proposal": proposal}
+    except ValueError as e:
+        log_event("curriculum.propose_artifact.validation_error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_event("curriculum.propose_artifact.error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=500, detail="Failed to propose an interactive artifact")
+
+
+class LessonCompositionRequest(BaseModel):
+    family_id: str = Field(..., description="Family ID")
+    schema_version: int = Field(1, description="Composition schema version")
+    prompt_version: int = Field(1, description="Composition prompt version")
+    context: Dict[str, Any] = Field(default_factory=dict, description="Bounded educational context")
+    capabilities: List[Dict[str, Any]] = Field(default_factory=list, description="Eligible implemented capabilities")
+    models: List[Dict[str, Any]] = Field(default_factory=list, description="Eligible simulation models")
+
+
+@router.post("/compose-lesson")
+async def compose_lesson_endpoint(
+    body: LessonCompositionRequest,
+    user: dict = Depends(get_current_user),
+    _: None = Depends(ai_user_rate_limiter),
+):
+    """
+    Compose a structured interactive lesson sequence.
+    Does not persist records, create events, or write educational evidence.
+    """
+    try:
+        family_id = get_family_id_for_user(user["id"])
+        if not family_id or family_id != body.family_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family ID mismatch")
+        assert_family_ai_allowed(body.family_id, "curriculumImportStructuring")
+        from services.lesson_composition_service import generate_lesson_composition
+        composition = await generate_lesson_composition(
+            family_id=body.family_id,
+            context=body.context or {},
+            capabilities=body.capabilities or [],
+            models=body.models or [],
+            prompt_version=body.prompt_version,
+            schema_version=body.schema_version,
+        )
+        log_event(
+            "curriculum.compose_lesson.ok",
+            family_id=body.family_id,
+            user_id=user["id"],
+        )
+        record_ai_usage(
+            body.family_id,
+            "curriculumImportStructuring",
+            metadata={"route": "curriculum/compose-lesson"},
+        )
+        return {"composition": composition}
+    except ValueError as e:
+        log_event("curriculum.compose_lesson.validation_error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_event("curriculum.compose_lesson.error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=500, detail="Failed to compose an interactive lesson")
+
+
+class DifferentiatedLessonRequest(BaseModel):
+    family_id: str = Field(..., description="Family ID")
+    schema_version: int = Field(1, description="Composition schema version")
+    prompt_version: int = Field(1, description="Composition prompt version")
+    context: Dict[str, Any] = Field(default_factory=dict, description="Bounded multi-learner educational context")
+    capabilities: List[Dict[str, Any]] = Field(default_factory=list, description="Eligible implemented capabilities")
+
+
+@router.post("/compose-differentiated-lesson")
+async def compose_differentiated_lesson_endpoint(
+    body: DifferentiatedLessonRequest,
+    user: dict = Depends(get_current_user),
+    _: None = Depends(ai_user_rate_limiter),
+):
+    """
+    Compose a structured differentiated lesson sequence.
+    Does not persist records, create events, or write educational evidence.
+    """
+    try:
+        family_id = get_family_id_for_user(user["id"])
+        if not family_id or family_id != body.family_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family ID mismatch")
+        assert_family_ai_allowed(body.family_id, "curriculumImportStructuring")
+        from services.differentiated_lesson_service import generate_differentiated_lesson
+        composition = await generate_differentiated_lesson(
+            family_id=body.family_id,
+            context=body.context or {},
+            capabilities=body.capabilities or [],
+            prompt_version=body.prompt_version,
+            schema_version=body.schema_version,
+        )
+        log_event("curriculum.compose_differentiated_lesson.ok", family_id=body.family_id, user_id=user["id"])
+        record_ai_usage(
+            body.family_id,
+            "curriculumImportStructuring",
+            metadata={"route": "curriculum/compose-differentiated-lesson"},
+        )
+        return {"composition": composition}
+    except ValueError as e:
+        log_event("curriculum.compose_differentiated_lesson.validation_error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_event("curriculum.compose_differentiated_lesson.error", error=str(e), family_id=body.family_id)
+        raise HTTPException(status_code=500, detail="Failed to compose a differentiated lesson")
+
+
 # Export router
 __all__ = ["router"]

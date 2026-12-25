@@ -52,6 +52,35 @@ def _event_date_from_start_ts(ev: Dict[str, Any]) -> Optional[date]:
     return None
 
 
+_OPEN_EVENT_STATUSES = {"", "scheduled", "pending"}
+
+
+def _nonempty_text(value: Any) -> bool:
+    return bool(str(value or "").strip())
+
+
+def event_must_be_preserved(ev: Dict[str, Any]) -> bool:
+    """Educational records that regeneration must not rewrite, reset, or delete."""
+    if _nonempty_text(ev.get("curriculum_lesson_id")):
+        return True
+    if _nonempty_text(ev.get("notes")):
+        return True
+    if _nonempty_text(ev.get("lesson")):
+        return True
+    if ev.get("grade") is not None and str(ev.get("grade")).strip() != "":
+        return True
+    description = str(ev.get("description") or "").strip().lower()
+    if description.startswith("attendance-mark:"):
+        return True
+    status = str(ev.get("status") or "").strip().lower()
+    if status and status not in _OPEN_EVENT_STATUSES:
+        return True
+    generated_by = str(ev.get("generated_by") or "").strip()
+    if generated_by and generated_by != "plan_year":
+        return True
+    return False
+
+
 def _normalized_child_id_set(raw: Any) -> Set[str]:
     if not isinstance(raw, list):
         return set()
@@ -90,7 +119,7 @@ def _find_existing_whole_family_plan_slot_same_day(
     range_end_ts = datetime.combine(day, datetime.max.time(), tzinfo=timezone.utc).isoformat()
     res = (
         supabase.table("events")
-        .select("id, child_id, child_ids, curriculum_lesson_id")
+        .select("id, child_id, child_ids, curriculum_lesson_id, status, notes, lesson, grade, description, generated_by")
         .eq("family_id", family_id)
         .eq("academic_year_id", academic_year_id)
         .eq("subject_id", subject_id)
@@ -105,6 +134,8 @@ def _find_existing_whole_family_plan_slot_same_day(
         if e.get("child_id") is not None:
             continue
         if not _whole_family_child_assignees_match(e.get("child_ids"), want):
+            continue
+        if event_must_be_preserved(e):
             continue
         matches.append(e)
     if not matches:
@@ -135,7 +166,7 @@ def _dedupe_empty_whole_family_slots_for_day(
     range_end_ts = datetime.combine(day, datetime.max.time(), tzinfo=timezone.utc).isoformat()
     res = (
         supabase.table("events")
-        .select("id, child_id, child_ids, curriculum_lesson_id")
+        .select("id, child_id, child_ids, curriculum_lesson_id, status, notes, lesson, grade, description, generated_by")
         .eq("family_id", family_id)
         .eq("academic_year_id", academic_year_id)
         .eq("subject_id", subject_id)
@@ -151,6 +182,8 @@ def _dedupe_empty_whole_family_slots_for_day(
         if e.get("child_id") is not None:
             continue
         if not _whole_family_child_assignees_match(e.get("child_ids"), want):
+            continue
+        if event_must_be_preserved(e):
             continue
         empties.append(e)
     if len(empties) <= 1:
@@ -188,7 +221,7 @@ def _find_existing_single_child_plan_slot_same_day(
     want = str(child_id).strip()
     res = (
         supabase.table("events")
-        .select("id, child_id, child_ids, curriculum_lesson_id")
+        .select("id, child_id, child_ids, curriculum_lesson_id, status, notes, lesson, grade, description, generated_by")
         .eq("family_id", family_id)
         .eq("academic_year_id", academic_year_id)
         .eq("subject_id", subject_id)
@@ -200,6 +233,8 @@ def _find_existing_single_child_plan_slot_same_day(
     )
     matches: List[Dict[str, Any]] = []
     for e in res.data or []:
+        if event_must_be_preserved(e):
+            continue
         row_child_id = e.get("child_id")
         if row_child_id is not None and str(row_child_id).strip() == want:
             matches.append(e)
@@ -234,7 +269,7 @@ def _dedupe_empty_single_child_slots_for_day(
     want = str(child_id).strip()
     res = (
         supabase.table("events")
-        .select("id, child_id, child_ids")
+        .select("id, child_id, child_ids, curriculum_lesson_id, status, notes, lesson, grade, description, generated_by")
         .eq("family_id", family_id)
         .eq("academic_year_id", academic_year_id)
         .eq("subject_id", subject_id)
@@ -247,6 +282,8 @@ def _dedupe_empty_single_child_slots_for_day(
     )
     matches: List[Dict[str, Any]] = []
     for e in res.data or []:
+        if event_must_be_preserved(e):
+            continue
         row_child_id = e.get("child_id")
         if row_child_id is not None and str(row_child_id).strip() == want:
             matches.append(e)
@@ -352,7 +389,6 @@ def _safe_overlap_update(supabase, family_id: str, row: Dict[str, Any], *, ignor
         "title": row["title"],
         "generation_batch_id": row["generation_batch_id"],
         "is_flexible": row.get("is_flexible", True),
-        "status": "scheduled",
     }
     if row.get("source_block_id") is not None:
         payload["source_block_id"] = row["source_block_id"]
@@ -596,7 +632,9 @@ def regenerate_block(
     - Updates existing plan events for this block (same date/child) with new times/subject.
     - Inserts new Lesson events for (date, child) that don't exist.
     - Deletes plan events for (date, child) that are no longer in the block's occurrence set.
-    Never touches: events with curriculum_lesson_id set (user-filled), or events from other blocks.
+    Never touches: events with curriculum_lesson_id set, completed or annotated educational
+    records, attendance marks, grades, or events from other blocks. Placeholder updates do not
+    reset a preserved status back to scheduled.
 
     Returns: {"updated": n, "inserted": n, "deleted": n}
     """
@@ -625,15 +663,30 @@ def regenerate_block(
     # Identify by generated_by + academic_year_id + source_block_id; only touch empty slots (no curriculum_lesson_id).
     existing_res = (
         supabase.table("events")
-        .select("id, start_ts, end_ts, child_id, child_ids, subject_id, title, deleted_at")
+        .select(
+            "id, start_ts, end_ts, child_id, child_ids, subject_id, title, deleted_at, "
+            "status, notes, lesson, grade, description, curriculum_lesson_id, generated_by"
+        )
         .eq("family_id", family_id)
         .eq("academic_year_id", academic_year_id)
         .eq("source_block_id", block_id)
         .eq("generated_by", "plan_year")
-        .is_("curriculum_lesson_id", "null")
         .execute()
     )
-    existing = existing_res.data or []
+    existing = [row for row in (existing_res.data or []) if not event_must_be_preserved(row) or row.get("deleted_at")]
+    preserved_keys: Set[Tuple[date, Any]] = set()
+    for row in existing_res.data or []:
+        if row.get("deleted_at") or not event_must_be_preserved(row):
+            continue
+        preserved_date = _event_date_from_start_ts(row)
+        if preserved_date is None:
+            continue
+        preserved_cid = row.get("child_id")
+        preserved_child_ids = row.get("child_ids") or []
+        if is_whole_family and preserved_cid is None and preserved_child_ids and len(preserved_child_ids) > 1:
+            preserved_keys.add((preserved_date, whole_family_sentinel))
+        else:
+            preserved_keys.add((preserved_date, preserved_cid))
 
     # Key by (date, child_id) for single-child; (date, None) for whole-family event on that date
     existing_by_key: Dict[Tuple[date, Any], Dict] = {}
@@ -671,6 +724,8 @@ def regenerate_block(
 
         if is_whole_family:
             key = (d, whole_family_sentinel)
+            if key in preserved_keys:
+                continue
             if key in existing_by_key:
                 e = existing_by_key[key]
                 to_update.append({
@@ -681,7 +736,6 @@ def regenerate_block(
                     "title": subject_name,
                     "generation_batch_id": generation_batch_id,
                     "deleted_at": e.get("deleted_at"),
-                    "status": "scheduled",
                     "is_flexible": True,
                 })
             else:
@@ -709,6 +763,8 @@ def regenerate_block(
                 if cid is None:
                     continue  # skip for "no child" (e.g. family has no children)
                 key = (d, cid)
+                if key in preserved_keys:
+                    continue
                 if key in existing_by_key:
                     e = existing_by_key[key]
                     to_update.append({
@@ -812,6 +868,8 @@ def regenerate_block(
 
     # Only delete events that fall within the regeneration window (>= start_date) and are no longer desired
     for (d, cid), e in existing_by_key.items():
+        if event_must_be_preserved(e):
+            continue
         if d >= start_date and (d, cid) not in desired_keys:
             to_delete_ids.append(e["id"])
 
